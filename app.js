@@ -35,6 +35,11 @@ app.post("/shop/stripe/webhook", express.raw({ type: "application/json" }), asyn
     res.status(400).json({ message: "Webhook error" });
   }
 });
+// Tanjo Foods shop (own site + API + database). Loaded defensively: if it cannot start, the restaurant app keeps running.
+let tanjoApp = null;
+try { tanjoApp = require("./tanjofoods/api/app"); } catch (e) { console.error("Tanjo Foods shop not loaded:", e.message); }
+// Tanjo's Stripe webhook also needs the raw body -> /v1/tanjo/api/payments/stripe/webhook
+if (tanjoApp) app.post("/tanjo/api/payments/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), tanjoApp.stripeWebhook);
 app.use(bodyParser.json({ limit: "10mb" }));
 app.use(bodyParser.urlencoded({ extended: false }));
 
@@ -51,11 +56,7 @@ app.use("/", express.static(path.join(__dirname, "client", "build")));
 
 // ---- Tanjo Foods shop -> /v1/tanjo (own site, admin and API; own database "Tanjofoods", TANJO_* settings) ----
 // Loaded defensively: if it cannot start, the restaurant app keeps running.
-try {
-  app.use("/tanjo", require("./tanjofoods/api/app"));
-} catch (e) {
-  console.error("Tanjo Foods shop not loaded:", e.message);
-}
+if (tanjoApp) app.use("/tanjo", tanjoApp);
 
 const { A, O, B, K, X } = { A: ROLES.ADMIN, O: ROLES.OPS, B: ROLES.BRANCH, K: ROLES.KITCHEN, X: ROLES.EXTERNAL };
 const ALL = null; // any logged-in user

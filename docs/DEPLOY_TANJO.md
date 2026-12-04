@@ -62,6 +62,31 @@ pm.thanjaicaterers.com server block (`sudo nginx -t && sudo systemctl reload ngi
    12 new frozen products as **Draft / No price** – they appear in the shop once price + pack size are entered and status is Active.
 3. /v1/meals and /v1/reserve still work as before.
 
+## Stripe payments (TEST first)
+The shop uses Stripe Checkout (hosted card page) with its **own** keys (`TANJO_STRIPE_*`) – the meals/subscription
+Stripe settings (`STRIPE_*`, webhook `/v1/shop/stripe/webhook`) are not touched.
+
+1. Stripe Dashboard → switch on **Test mode** → Developers → API keys → copy the **Secret key** (`sk_test_…`).
+2. Developers → Webhooks → **Add endpoint**
+   - URL: `https://pm.thanjaicaterers.com/v1/tanjo/api/payments/stripe/webhook`
+   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+     `checkout.session.async_payment_failed`, `checkout.session.expired`
+   - After saving, reveal the **Signing secret** (`whsec_…`).
+3. On the VPS, in `~/code/thanjai_api/.env` (keys go only here – never in e-mail or git):
+   ```
+   TANJO_PAYMENT_MODE=STRIPE
+   TANJO_STRIPE_SECRET_KEY=sk_test_...
+   TANJO_STRIPE_WEBHOOK_SECRET=whsec_...
+   TANJO_PUBLIC_URL=https://pm.thanjaicaterers.com/v1/tanjo
+   ```
+   `sudo systemctl restart TR`, then `curl -s https://pm.thanjaicaterers.com/v1/tanjo/api/health` →
+   `"payment_mode":"STRIPE_TEST"`. The shop shows a TEST ribbon while test keys are used.
+4. Test order → card `4242 4242 4242 4242`, any future date, any CVC → back on the shop the order shows **Payment received**;
+   Stripe → Webhooks → the endpoint shows a `200` for `checkout.session.completed`. Declined card test: `4000 0000 0000 0002`.
+   Cancel on the Stripe page → order shows **Pay now** to try again.
+5. Go-live later: same steps in **Live mode** (new `sk_live_` key, new live webhook endpoint + its `whsec_`), restart TR.
+   `TANJO_PAYMENT_MODE=MOCK` switches back to the built-in test page at any time.
+
 ## E-mail (optional)
 Empty `TANJO_SMTP_HOST` = order / enquiry e-mails are saved in `tanjofoods/api/outbox/` (nothing is sent). To send them, add
 `TANJO_SMTP_HOST`, `TANJO_SMTP_PORT=465`, `TANJO_SMTP_SECURE=true`, `TANJO_SMTP_USER`, `TANJO_SMTP_PASSWORD` and

@@ -26,7 +26,7 @@ module.exports = {
     password: env("DB_PASSWORD", ""),
   },
   publicUrl: () => env("PUBLIC_URL", ""),          // e.g. https://pm.thanjaicaterers.com/v1/tanjo  (used in e-mail links)
-  paymentMode: () => env("PAYMENT_MODE", "MOCK"),
+  paymentMode: () => String(env("PAYMENT_MODE", "MOCK")).toUpperCase(),
   imageDir: () => env("PRODUCT_IMAGE_DIR", ""),
   smtp: () => ({
     host: env("SMTP_HOST", ""), port: Number(env("SMTP_PORT", 587)), secure: String(env("SMTP_SECURE", "false")) === "true",

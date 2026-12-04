@@ -7,6 +7,7 @@ const mail = require("../lib/mailer");
 const conf = require("../config");
 const { applyDuePrices } = require("../lib/prices");
 const images = require("../lib/images");
+const stripePay = require("../lib/stripe-pay");
 
 const router = express.Router();
 const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -25,7 +26,7 @@ function localDate(offsetDays = 0) {
 /* ------------------------------------------------------------------ */
 router.get("/health", wrap(async (req, res) => {
   await pool.query("SELECT 1");
-  res.json({ ok: true, db: conf.db.name, payment_mode: conf.paymentMode() });
+  res.json({ ok: true, db: conf.db.name, payment_mode: conf.paymentMode() === "STRIPE" ? (stripePay.isLive() ? "STRIPE_LIVE" : "STRIPE_TEST") : "MOCK" });
 }));
 
 /* Store settings for the front end (keeps cart totals in line with the server) */
@@ -41,7 +42,7 @@ router.get("/config", wrap(async (req, res) => {
     taxes: c.taxes.map(t => ({ code: t.code, name: t.name, rate: t.rate })),
     slots: c.slots,
     pickupAddress: c.settings.store_address, email: c.settings.store_email, phone: c.settings.store_phone,
-    paymentMode: conf.paymentMode(),
+    paymentMode: conf.paymentMode() === "STRIPE" ? (stripePay.isLive() ? "STRIPE" : "STRIPE_TEST") : "MOCK",
   });
 }));
 
@@ -192,9 +193,121 @@ router.post("/orders", wrap(async (req, res) => {
   if (pay === "PAY_ON_DELIVERY") await sendOrderEmails(result.orderNo);
 
   const out = { order_no: result.orderNo, token: result.token, status: result.status, grand_total: result.total };
-  if (pay === "CARD") out.payment_url = `mock-pay.html?order=${encodeURIComponent(result.orderNo)}&t=${result.token}`;
+  if (pay === "CARD") {
+    try { out.payment_url = await paymentUrl(result.orderNo, req); }
+    catch (e) {   // order is saved; the customer can retry "Pay now" from the order page
+      console.error(`[payment] ${result.orderNo} could not start payment:`, e.message);
+      out.payment_url = `./#/order/${encodeURIComponent(result.orderNo)}?t=${result.token}`;
+    }
+  }
   res.status(201).json(out);
 }));
+
+/* Absolute address of the shop root (for Stripe return links) */
+function shopBase(req) {
+  const pub = conf.publicUrl().replace(/\/+$/, "");
+  if (pub) return pub;
+  return `${req.protocol}://${req.get("host")}${req.originalUrl.split("/api/")[0]}`.replace(/\/+$/, "");
+}
+
+/* Where to send the customer to pay: Stripe Checkout, or the built-in MOCK page */
+async function paymentUrl(orderNo, req) {
+  const [[o]] = await pool.query("SELECT * FROM orders WHERE order_no = ?", [orderNo]);
+  if (conf.paymentMode() !== "STRIPE")
+    return `mock-pay.html?order=${encodeURIComponent(o.order_no)}&t=${o.access_token}`;
+  const [items] = await pool.query(
+    "SELECT oi.*, p.name_fr AS product_name_fr FROM order_items oi LEFT JOIN products p ON p.product_id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.order_item_id", [o.order_id]);
+  const s = await stripePay.createSession(o, items, shopBase(req));
+  await pool.query(
+    `INSERT INTO payments (order_id, provider, provider_ref, txn_type, amount, status, raw_response)
+     VALUES (?, 'STRIPE', ?, 'SALE', ?, 'PENDING', ?)`,
+    [o.order_id, s.id, o.grand_total, JSON.stringify({ session: s.id, livemode: s.livemode, created: new Date().toISOString() })]);
+  console.log(`[payment] ${o.order_no} Stripe session ${s.id} (${s.livemode ? "LIVE" : "test"})`);
+  return s.url;
+}
+
+/* "Pay now" again from the order page (after a cancelled / failed / expired payment) */
+router.post("/orders/:orderNo/pay", wrap(async (req, res) => {
+  const [[o]] = await pool.query("SELECT * FROM orders WHERE order_no = ?", [req.params.orderNo]);
+  if (!o || o.access_token !== (req.body || {}).t) throw new BadRequest("Order not found", 404);
+  if (o.payment_status === "PAID") return res.json({ paid: true });
+  if (o.status === "CANCELLED") throw new BadRequest("This order was cancelled.", 409);
+  if (o.payment_method !== "CARD") throw new BadRequest("This order is paid on delivery / pickup.");
+  res.json({ payment_url: await paymentUrl(o.order_no, req) });
+}));
+
+/* Marks an order paid from a Stripe Checkout Session. Safe to call twice (return page + webhook). */
+async function markPaid(sessionId, via) {
+  const s = await stripePay.getSession(sessionId);
+  const orderNo = s.metadata && s.metadata.order_no;
+  if (!orderNo || s.metadata.shop !== "tanjofoods") return { ignored: true };
+  if (s.payment_status !== "paid") return { orderNo, paid: false };
+  const pi = s.payment_intent || {}, pm = pi.payment_method || {}, card = pm.card || {};
+  const out = await tx(async conn => {
+    const [[o]] = await conn.query("SELECT * FROM orders WHERE order_no = ? FOR UPDATE", [orderNo]);
+    if (!o) throw new Error(`Stripe session ${s.id} for unknown order ${orderNo}`);
+    if (o.payment_status === "PAID") return { already: true };
+    if (s.amount_total !== Math.round(Number(o.grand_total) * 100))
+      console.error(`[payment] ${orderNo} amount mismatch: Stripe ${s.amount_total} vs order ${o.grand_total}`);
+    const raw = JSON.stringify({ session: s.id, payment_intent: pi.id, livemode: s.livemode, amount: s.amount_total / 100,
+                                 receipt_url: pi.latest_charge && pi.latest_charge.receipt_url, via, at: new Date().toISOString() });
+    const [u] = await conn.query(
+      `UPDATE payments SET status='SUCCEEDED', provider_ref=?, card_brand=?, card_last4=?, raw_response=?
+        WHERE order_id=? AND provider='STRIPE' AND provider_ref=?`,
+      [pi.id || s.id, card.brand || null, card.last4 || null, raw, o.order_id, s.id]);
+    if (!u.affectedRows)
+      await conn.query(`INSERT INTO payments (order_id, provider, provider_ref, txn_type, amount, status, card_brand, card_last4, raw_response)
+                        VALUES (?, 'STRIPE', ?, 'SALE', ?, 'SUCCEEDED', ?, ?, ?)`,
+        [o.order_id, pi.id || s.id, s.amount_total / 100, card.brand || null, card.last4 || null, raw]);
+    const next = o.status === "PENDING" ? "CONFIRMED" : o.status;
+    await conn.query("UPDATE orders SET payment_status='PAID', status=? WHERE order_id=?", [next, o.order_id]);
+    await conn.query("INSERT INTO order_status_history (order_id, from_status, to_status, note) VALUES (?,?,?,?)",
+      [o.order_id, o.status, next, `Payment received (Stripe ${s.livemode ? "" : "TEST "}${pi.id || s.id})`]);
+    return { paid: true };
+  });
+  if (out.paid) { console.log(`[payment] ${orderNo} PAID via Stripe (${via})`); await sendOrderEmails(orderNo); }
+  return { orderNo, paid: true };
+}
+
+/* Customer comes back from Stripe */
+router.get("/payments/stripe/return", wrap(async (req, res) => {
+  const { order, t, session_id, cancelled } = req.query;
+  const back = `${shopBase(req)}/#/order/${encodeURIComponent(order || "")}?t=${encodeURIComponent(t || "")}`;
+  if (session_id && !cancelled) {
+    try { await markPaid(String(session_id), "return"); }
+    catch (e) { console.error("[payment] return check failed:", e.message); }   // webhook will still confirm it
+  }
+  res.redirect(303, back + (cancelled ? "&pay=cancelled" : ""));
+}));
+
+/* Stripe webhook – registered with a RAW body parser (see app.js), so it is exported separately */
+async function stripeWebhook(req, res) {
+  let ev;
+  try { ev = stripePay.verifyWebhook(req.body, req.headers["stripe-signature"]); }
+  catch (e) { console.error("[stripe webhook] rejected:", e.message); return res.status(400).json({ error: "Invalid signature" }); }
+  try {
+    const s = ev.data.object;
+    if (s && s.metadata && s.metadata.shop && s.metadata.shop !== "tanjofoods") return res.json({ received: true, ignored: true });
+    switch (ev.type) {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded":
+        await markPaid(s.id, "webhook"); break;
+      case "checkout.session.async_payment_failed":
+      case "checkout.session.expired": {
+        const st = ev.type.endsWith("failed") ? "FAILED" : "CANCELLED";
+        await pool.query("UPDATE payments SET status=? WHERE provider='STRIPE' AND provider_ref=? AND status='PENDING'", [st, s.id]);
+        if (st === "FAILED" && s.metadata && s.metadata.order_no)
+          await pool.query("UPDATE orders SET payment_status='FAILED' WHERE order_no=? AND payment_status<>'PAID'", [s.metadata.order_no]);
+        break;
+      }
+      default: break;
+    }
+    res.json({ received: true });
+  } catch (e) {
+    console.error("[stripe webhook]", ev.type, e.message);
+    res.status(500).json({ error: "retry" });        // Stripe retries automatically
+  }
+}
 
 /* Order lookup for the customer (needs the token from the order response / e-mail link) */
 async function getOrder(orderNo, token) {
@@ -294,4 +407,4 @@ async function sendOrderEmails(orderNo) {
   } catch (e) { console.error("[mail] order e-mails failed:", e.message); }
 }
 
-module.exports = { router, BadRequest };
+module.exports = { router, BadRequest, stripeWebhook };

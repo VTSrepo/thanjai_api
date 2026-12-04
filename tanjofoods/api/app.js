@@ -12,7 +12,7 @@
 const path = require("path");
 const express = require("express");
 const cfg = require("./config");
-const { router: store } = require("./routes/store");
+const { router: store, stripeWebhook } = require("./routes/store");
 const admin = require("./routes/admin");
 const images = require("./lib/images");
 const { applyDuePrices } = require("./lib/prices");
@@ -31,6 +31,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// Stripe webhook needs the untouched body for its signature check, so it comes before the JSON parser.
+// (Embedded in the Thanjai API the host app parses JSON first, so it registers this same handler itself – see app.stripeWebhook.)
+app.post("/api/payments/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), stripeWebhook);
 app.use(express.json({ limit: "100kb" }));
 
 // ---- API ----
@@ -67,4 +70,5 @@ app.startBackground = function () {
 };
 if (!cfg.standalone) app.startBackground();
 
+app.stripeWebhook = stripeWebhook;
 module.exports = app;

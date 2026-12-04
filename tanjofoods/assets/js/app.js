@@ -250,7 +250,7 @@
         </div>
         <h4>${t("co_pay")}</h4>
         <div class="seg">
-          <label class="opt"><input type="radio" name="payment" value="CARD" checked><span><b>${t("co_card")}</b><small>${S.paymentMode === "MOCK" ? t("co_card_test") : t("co_card_s")}</small></span></label>
+          <label class="opt"><input type="radio" name="payment" value="CARD" checked><span><b>${t("co_card")}</b><small>${S.paymentMode === "MOCK" ? t("co_card_test") : S.paymentMode === "STRIPE_TEST" ? t("co_card_stest") : t("co_card_s")}</small></span></label>
           <label class="opt"><input type="radio" name="payment" value="PAY_ON_DELIVERY"><span><b id="podLabel">${t("co_pod", { where: fulfil === "pickup" ? t("co_pod_pickup") : t("co_pod_door") })}</b><small>${t("co_pod_s")}</small></span></label>
         </div>
         <div class="field"><label>${t("co_notes")}</label><textarea name="notes" style="min-height:70px" placeholder="${esc(t("co_notes_ph"))}"></textarea></div>
@@ -326,7 +326,7 @@
   /* ==========================================================
      ROUTING
      ========================================================== */
-  async function showOrder(no, token) {
+  async function showOrder(no, token, cancelled) {
     try {
       const r = await fetch(`${S.apiBase}/orders/${encodeURIComponent(no)}?t=${encodeURIComponent(token)}`);
       if (!r.ok) throw new Error();
@@ -341,8 +341,21 @@
           <div class="row"><span>${t("delivery")}</span><span>${money(o.delivery_fee)}</span></div><div class="row"><span>${t("taxes")}</span><span>${money(o.gst + o.qst)}</span></div>
           <div class="row total"><span>${paid ? t("total_paid") : t("total")}</span><span>${money(o.grand_total)}</span></div></div>
         <p style="color:var(--muted);margin:14px 0 0">${o.fulfilment_type === "DELIVERY" ? t("delivery_to", { addr: esc(o.address) }) : t("pickup")} ${t("on")} <b>${esc(o.scheduled_date)}</b>, ${esc(o.time_slot || "")}</p>
+        ${!paid && o.payment_method === "CARD" && o.status !== "CANCELLED" ? `<button class="btn btn-primary" id="pay-now" style="margin-top:24px">${t("pay_now")}</button> ` : ""}
         <a class="btn btn-green" href="#/shop" data-close style="margin-top:24px">${t("continue")}</a></div>`;
       openModal();
+      if (cancelled && !paid) toast(t("pay_cancelled"));
+      const pb = $("#pay-now");
+      if (pb) pb.onclick = async () => {
+        pb.disabled = true;
+        try {
+          const r2 = await fetch(`${S.apiBase}/orders/${encodeURIComponent(no)}/pay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: token }) });
+          const j = await r2.json();
+          if (j.payment_url) { window.location.href = j.payment_url; return; }
+          if (j.paid) { showOrder(no, token); return; }
+          throw new Error(j.error);
+        } catch (e) { pb.disabled = false; toast(e.message || t("pay_failed")); }
+      };
     } catch (e) { toast(t("not_found")); }
   }
 
@@ -350,9 +363,9 @@
     const h = location.hash.replace(/^#\/?/, "");
     if (h.startsWith("order/") && S.apiBase) {
       const [no, qs] = h.slice(6).split("?");
-      const tok = new URLSearchParams(qs || "").get("t");
+      const qp = new URLSearchParams(qs || ""), tok = qp.get("t");
       $("#view-home").classList.remove("on"); $("#view-shop").classList.add("on");
-      renderChips(); renderCatalogue(); renderCart(); showOrder(decodeURIComponent(no), tok);
+      renderChips(); renderCatalogue(); renderCart(); showOrder(decodeURIComponent(no), tok, qp.get("pay") === "cancelled");
       return;
     }
     if ($("#modal").classList.contains("on")) closeModal();
@@ -452,7 +465,7 @@
   /* ---------- texts that depend on settings ---------- */
   function updateRibbon() {
     const r = $("#ribbon");
-    if (S.apiBase && S.paymentMode === "MOCK") { r.removeAttribute("data-i18n"); r.textContent = t("ribbon_test"); r.hidden = false; }
+    if (S.apiBase && (S.paymentMode === "MOCK" || S.paymentMode === "STRIPE_TEST")) { r.removeAttribute("data-i18n"); r.textContent = t(S.paymentMode === "MOCK" ? "ribbon_test" : "ribbon_stest"); r.hidden = false; }
     else r.hidden = !(S.sampleData && !S.apiBase);
   }
   function updateStatic() {
