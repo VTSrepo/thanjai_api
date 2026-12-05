@@ -302,7 +302,12 @@
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || t("order_fail"));
         orderNo = j.order_no; total = j.grand_total;
-        if (j.payment_url) { cart = {}; store.set("tanjo_cart", cart); window.location.href = j.payment_url; return; }
+        if (j.payment_url) {
+          cart = {}; store.set("tanjo_cart", cart);
+          // if the customer presses the browser Back button on the payment page, land on this order (with "Pay now"), not on the old checkout form
+          try { history.replaceState(null, "", `#/order/${encodeURIComponent(j.order_no)}?t=${encodeURIComponent(j.token)}`); } catch (_) {}
+          window.location.href = j.payment_url; return;
+        }
       } catch (e) {
         toast(e.message); console.error(e);
         if (btn) { btn.disabled = false; renderSummary(); }
@@ -431,6 +436,8 @@
   $("#sort").addEventListener("change", e => { sortBy = e.target.value; renderCatalogue(); });
   window.addEventListener("scroll", () => $("#hdr").classList.toggle("scrolled", scrollY > 8), { passive: true });
   window.addEventListener("hashchange", route);
+  // Back from Stripe: browsers may restore this page from memory with the old "Placing order…" state – reload it fresh
+  window.addEventListener("pageshow", e => { if (e.persisted) window.location.reload(); });
 
   /* ---------- "notify me" ---------- */
   function openNotify(sku) {
