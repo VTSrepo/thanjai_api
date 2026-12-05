@@ -43,7 +43,9 @@ app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 
 // ---- Website: only the public files (never api/, database/, tools/, templates/) ----
 const opts = { maxAge: "1h", index: false };
-app.use("/assets", express.static(path.join(SITE, "assets"), opts));
+// scripts & styles: browsers must re-check every time (cheap 304 via ETag), so a new release is picked up at once
+app.use("/assets", express.static(path.join(SITE, "assets"), { index: false, maxAge: 0,
+  setHeaders: (res, file) => { if (!/\.(js|css)$/.test(file)) res.setHeader("Cache-Control", "public, max-age=3600"); } }));
 app.use("/data", express.static(path.join(SITE, "data"), { ...opts, maxAge: 0 }));
 app.use("/product-images", express.static(images.DIR, { index: false, maxAge: 0, dotfiles: "deny" }));
 for (const f of ["index.html", "mock-pay.html", "admin.html"]) app.get("/" + f, (req, res) => res.sendFile(path.join(SITE, f)));
