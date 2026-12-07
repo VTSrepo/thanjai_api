@@ -16,6 +16,8 @@ const { router: store, stripeWebhook } = require("./routes/store");
 const admin = require("./routes/admin");
 const images = require("./lib/images");
 const { applyDuePrices } = require("./lib/prices");
+const infoPage = require("./lib/info-page");
+const { pool } = require("./db");
 
 const app = express();
 const SITE = path.join(__dirname, "..");          // the Tanjofoods folder (index.html, assets, data ...)
@@ -50,6 +52,24 @@ app.use("/data", express.static(path.join(SITE, "data"), { ...opts, maxAge: 0 })
 app.use("/product-images", express.static(images.DIR, { index: false, maxAge: 0, dotfiles: "deny" }));
 for (const f of ["index.html", "mock-pay.html", "admin.html"]) app.get("/" + f, (req, res) => res.sendFile(path.join(SITE, f)));
 app.get("/", (req, res) => res.sendFile(path.join(SITE, "index.html")));
+
+// ---- Product information page (QR code on the packet): /p/<SKU> ----
+app.get("/p/:sku", async (req, res, next) => {
+  try {
+    const sku = String(req.params.sku).trim().toUpperCase();
+    const lang = infoPage.pickLang(req);
+    res.set("Cache-Control", "no-cache").set("Content-Language", lang).vary("Accept-Language");
+    const [[p]] = await pool.query("SELECT * FROM products WHERE sku = ?", [sku]);
+    if (!p) return res.status(404).type("html").send(infoPage.notFound({ lang, shopHref: "../", sku }));
+    const [[img]] = await pool.query("SELECT file_name FROM product_images WHERE product_id = ? ORDER BY is_primary DESC, sort_order, image_id LIMIT 1", [p.product_id]);
+    const [rows] = await pool.query("SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'info\\_%'");
+    const settings = Object.fromEntries(rows.map(r => [r.setting_key, r.setting_value]));
+    if (req.method === "GET" && !/bot|crawl|spider|preview|facebookexternalhit|whatsapp/i.test(req.get("user-agent") || ""))
+      pool.query("UPDATE products SET info_views = info_views + 1, info_last_view = NOW() WHERE product_id = ?", [p.product_id]).catch(() => {});
+    res.type("html").send(infoPage.render({ p, lang, settings, shopHref: "../", selfHref: encodeURIComponent(p.sku),
+      image: img ? "../" + String(img.file_name).replace(/^\/+/, "") : "" }));
+  } catch (e) { next(e); }
+});
 app.use((req, res) => res.status(404).send("Not found"));
 
 // ---- errors (kept inside this app – never handed to the host app) ----

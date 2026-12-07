@@ -228,7 +228,7 @@ async function products() {
       <select id="ps"><option value="">All statuses</option>${["ACTIVE","COMING_SOON","DRAFT","OUT_OF_STOCK","HIDDEN","DISCONTINUED"].map(s=>`<option ${s===pStatus?"selected":""}>${s}</option>`).join("")}</select>
       <span style="flex:1"></span>
       <button class="b pri" id="add">+ Add product</button><button class="b" id="imp">⬆ Upload Excel</button>
-      <button class="b" id="tpl">⬇ Template</button><button class="b" id="scan">📁 Scan photo folder</button></div>
+      <button class="b" id="tpl">⬇ Template</button><button class="b" id="scan">📁 Scan photo folder</button><button class="b" id="qrall">▦ All QR codes (ZIP)</button></div>
     <table class="t"><thead><tr><th></th><th>SKU</th><th>Product</th><th>Category</th><th>Pack</th><th class="n">Price</th><th>Status</th><th class="n">Stock</th><th class="n">Photos</th><th>Updated</th></tr></thead><tbody>
     ${list.map(p => `<tr class="click" data-id="${p.product_id}"><td>${p.image?`<img class="thumb" src="${esc(p.image.replace(/^\//,""))}" alt="">`:`<div class="thumb"></div>`}</td>
       <td><b>${esc(p.sku)}</b></td><td>${esc(p.name_en)}<br><small class="hint">${esc(p.name_fr||"")}</small>${p.is_featured?` <span class="pill s-NEW">Popular</span>`:""}</td>
@@ -243,6 +243,7 @@ async function products() {
   $("#ps").onchange = e => { pStatus = e.target.value; products(); };
   $("#add").onclick = () => productEditor(null);
   $("#tpl").onclick = guard(() => download("/products/template", "Tanjo_Foods_Product_Template.xlsx"));
+  $("#qrall").onclick = guard(async () => { toast("Preparing QR codes…"); await download("/products/qr-codes.zip", `Tanjo_QR_codes_${today()}.zip`); });
   $("#imp").onclick = importDialog;
   $("#scan").onclick = guard(async () => {
     const r = await api("/images/scan", { method: "POST" });
@@ -265,13 +266,18 @@ const PF = [   // [key, label, type, options, css]
   ["shelf_life_days","Shelf life (days)","number",null,""],["spice_level","Spice level (0-3)","number",null,""],
   ["pack_size_value","Pack size value","number",null,""],["pack_size_unit","Unit","select",["","g","kg","ml","L","pcs","pack"],""],
   ["pack_size_label","Pack size label *","text",null,""],["upc_barcode","UPC barcode","text",null,""],
-  ["heating_instructions","Heating / serving instructions","area",null,"c4"],
+  ["heating_instructions","Heating / serving instructions (English)","area",null,"c2"],["heating_instructions_fr","Heating / serving instructions (French)","area",null,"c2"],
+  ["storage_instructions_en","Storage instructions (English)","text",null,"c2"],["storage_instructions_fr","Storage instructions (French)","text",null,"c2"],
+  ["label_claims","Claims on the packet (shown on the QR page)","claims",[["NO_PRESERVATIVES","No preservatives"],["NO_ARTIFICIAL","No artificial flavours or colours"]],"c4"],
   ["wholesale_price","Wholesale price","number",null,""],["cost_price","Cost price (internal)","number",null,""],
   ["max_order_qty","Max qty per order","number",null,""],["units_per_case","Units per case","number",null,""],
   ["is_taxable","Taxable (GST + QST)","check",null,""],["is_featured","Show 'Popular' badge","check",null,""],
 ];
 function fieldHtml([k,label,type,opts,css], p) {
   const v = p[k] ?? "";
+  if (type === "claims") { const on = String(v).split(",").map(x => x.trim());
+    return `<div style="grid-column:1/-1;font-size:13px;font-weight:600;color:var(--muted)">${label}<div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:6px">${opts.map(([c,l]) =>
+      `<span style="display:inline-flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" data-claim="${c}" style="width:auto;margin:0" ${on.includes(c) ? "checked" : ""}> ${l}</span>`).join("")}</div></div>`; }
   if (type === "check") return `<label class="chk ${css}"><input type="checkbox" name="${k}" ${v ? "checked" : ""}> ${label}</label>`;
   if (type === "select") { const o = typeof opts === "function" ? opts() : opts.map(x => [x, x ? x.replace(/_/g," ") : "—"]);
     return `<label class="${css}">${label}<select name="${k}">${o.map(([val,l])=>`<option value="${esc(val)}" ${String(val)===String(v)?"selected":""}>${esc(l)}</option>`).join("")}</select></label>`; }
@@ -313,19 +319,43 @@ async function productEditor(id) {
       ${pending.length ? `<div class="msg ok" style="background:#fdf0d9;color:#7a4b06">⏱ Scheduled: ${pending.map(h=>`<b>${money(h.price)}</b> from ${esc(h.effective_from.slice(0,10))} <button class="b sm" data-unsched="${h.price_id}">Cancel</button>`).join(" · ")}</div>` : ""}
       <div class="scroll" style="max-height:320px"><table class="t"><thead><tr><th class="n">Price</th><th class="n">Was</th><th>From</th><th>To (cut-off)</th><th>By</th><th>Note</th></tr></thead><tbody>
       ${d.price_history.filter(h=>h.is_applied).map(h=>`<tr><td class="n"><b>${money(h.price)}</b></td><td class="n">${money(h.compare_at_price)}</td><td><small>${esc(h.effective_from)}</small></td>
-        <td>${h.effective_to ? `<small>${esc(h.effective_to)}</small>` : pill("CURRENT")}</td><td><small>${esc(h.changed_by)}</small></td><td><small class="hint">${esc(h.note||h.source)}</small></td></tr>`).join("")}</tbody></table></div></div></div>`}`;
+        <td>${h.effective_to ? `<small>${esc(h.effective_to)}</small>` : pill("CURRENT")}</td><td><small>${esc(h.changed_by)}</small></td><td><small class="hint">${esc(h.note||h.source)}</small></td></tr>`).join("")}</tbody></table></div></div></div>
+    <div class="box" id="qrbox"><h4>QR code for the packet</h4>
+      ${d.info_url ? `<div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+        <img id="qrimg" alt="QR code" style="width:180px;height:180px;border:1px solid var(--line);border-radius:8px;background:#fff">
+        <div style="flex:1;min-width:240px">
+          <p style="margin:0 0 6px">Scanning opens the product information page:</p>
+          <p style="margin:0 0 10px;word-break:break-all"><a href="${esc(d.info_url)}" target="_blank" rel="noopener" style="color:var(--green);font-weight:600">${esc(d.info_url)}</a></p>
+          <div class="actions"><button class="b pri" type="button" id="qrsvg">⬇ SVG (for printing)</button><button class="b" type="button" id="qrpng">⬇ PNG</button>
+            <a class="b" href="${esc(d.info_url)}" target="_blank" rel="noopener" style="text-decoration:none">👁 Preview page</a><button class="b" type="button" id="qrcopy">Copy link</button></div>
+          <p class="hint" style="margin:10px 0 0">Opened ${Number(p.info_views || 0)} time(s)${p.info_last_view ? ` · last ${esc(p.info_last_view)}` : ""}. The code never expires: edit the text above at any time and the printed code still works.
+            Print at least 2 × 2 cm, black on white, with the white border. Never change or re-use a SKU once its code is printed.</p></div></div>`
+      : `<p class="hint">${esc(d.info_url_error || "QR link not available")}</p>`}</div>`}`;
   $("#back").onclick = e => { e.preventDefault(); products(); };
   $("#cancel").onclick = () => products();
   $("#pf").onsubmit = guard(async e => {
     e.preventDefault();
     const f = e.target, body = {};
     for (const el of f.elements) { if (!el.name) continue; body[el.name] = el.type === "checkbox" ? el.checked : el.value; }
+    body.label_claims = [...f.querySelectorAll("[data-claim]")].filter(c => c.checked).map(c => c.dataset.claim).join(",");
     if (!isNew) delete body.sku;
     const r = isNew ? await api("/products", { method: "POST", body }) : await api("/products/" + id, { method: "PUT", body });
     toast(isNew ? `Created ${r.product.sku}` : r.price_result?.scheduled ? "Saved – new price scheduled" : r.price_result?.changed ? "Saved – price updated (old price kept in history)" : "Saved");
     productEditor(r.product.product_id);
   });
   if (isNew) return;
+  if (d.info_url) {
+    const svgBlob = await api(`/products/${id}/qr.svg`);
+    const svgUrl = URL.createObjectURL(svgBlob); $("#qrimg").src = svgUrl;
+    $("#qrsvg").onclick = () => { const a = document.createElement("a"); a.href = svgUrl; a.download = `${p.sku}_QR.svg`; a.click(); };
+    $("#qrpng").onclick = guard(async () => {      // 1200 x 1200 px PNG drawn from the SVG
+      const im = new Image(); im.src = svgUrl; await im.decode();
+      const c = document.createElement("canvas"); c.width = c.height = 1200; const g = c.getContext("2d");
+      g.imageSmoothingEnabled = false; g.fillStyle = "#fff"; g.fillRect(0, 0, 1200, 1200); g.drawImage(im, 0, 0, 1200, 1200);
+      const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = `${p.sku}_QR.png`; a.click();
+    });
+    $("#qrcopy").onclick = guard(async () => { await navigator.clipboard.writeText(d.info_url); toast("Link copied"); });
+  }
   $("#up").onchange = guard(async e => {
     const fd = new FormData(); [...e.target.files].forEach(f => fd.append("photos", f));
     toast("Uploading…"); await api(`/products/${id}/images`, { method: "POST", body: fd }); toast("Photos uploaded"); productEditor(id);

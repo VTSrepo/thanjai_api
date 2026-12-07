@@ -20,7 +20,9 @@ const KEYMAP = {
   "Ingredients (French)": "ingredients_fr", "Allergens (Contains)": "allergens", "May Contain": "may_contain",
   "Dietary Tags": "dietary_tags", "Spice Level (0-3)": "spice_level", "Product Type": "prep_type",
   "Storage": "storage_type", "Shelf Life (days)": "shelf_life_days",
-  "Heating / Serving Instructions": "heating_instructions", "Pack Size Value": "pack_size_value",
+  "Heating / Serving Instructions": "heating_instructions", "Heating / Serving Instructions (French)": "heating_instructions_fr",
+  "Storage Instructions (English)": "storage_instructions_en", "Storage Instructions (French)": "storage_instructions_fr",
+  "Label Claims": "label_claims", "Pack Size Value": "pack_size_value",
   "Pack Size Unit": "pack_size_unit", "Pack Size Label": "pack_size_label", "Units per Case": "units_per_case",
   "UPC Barcode": "upc_barcode", "Retail Price (CAD)": "price", "Compare-at Price (CAD)": "compare_at_price",
   "Wholesale Price (CAD)": "wholesale_price", "Taxable (Y/N)": "is_taxable", "Max Qty per Order": "max_order_qty",
@@ -39,6 +41,7 @@ const YN = ["is_taxable", "is_featured"];
 // columns written to the products table (besides price/compare_at which go through setPrice)
 const COLS = ["name_en", "name_fr", "regional_name", "short_desc_en", "short_desc_fr", "ingredients_en", "ingredients_fr",
   "allergens", "may_contain", "dietary_tags", "spice_level", "prep_type", "storage_type", "shelf_life_days", "heating_instructions",
+  "heating_instructions_fr", "storage_instructions_en", "storage_instructions_fr", "label_claims",
   "pack_size_value", "pack_size_unit", "pack_size_label", "units_per_case", "upc_barcode", "wholesale_price", "is_taxable",
   "max_order_qty", "status", "is_featured", "sort_order"];
 const PREFIX = { SNACKS: "TF-SN", FROZEN: "TF-FZ", RTE: "TF-RT", SAUCES: "TF-SC", BEV: "TF-BV" };

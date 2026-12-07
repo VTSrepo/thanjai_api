@@ -103,3 +103,18 @@ cd ~/code/thanjai_api && git checkout eb4eaff && npm ci --omit=dev && sudo syste
 ```
 (`eb4eaff` = the version before the shop was added.) The `Tanjofoods` database and `~/tanjo-images` can stay – the restaurant
 app does not use them. To remove the shop completely: `sudo mysql -e "DROP DATABASE Tanjofoods; DROP USER 'tanjo_app'@'localhost'; DROP USER 'tanjo_app'@'127.0.0.1';"`
+
+## Product information pages & QR codes (Dec 2026)
+Each product has a public page `<shop>/p/<SKU>` (e.g. https://tanjofoods.com/p/TF-FZ-003) – the QR code on the packet
+opens it. Admin → Products → a product → "QR code for the packet" (SVG for printing, PNG, preview), or
+"▦ All QR codes (ZIP)" on the Products page. Download QR codes from the **production** admin only (the test site's
+codes point to pm.thanjaicaterers.com). The link comes from `TANJO_PUBLIC_URL`.
+
+One-time database update for this release – run once per shop database, then restart:
+```
+cd ~/code/thanjai_api   # or ~/code/thanjai_prod
+sudo mysql Tanjofoods      < tanjofoods/database/migrations/2026-12-07_product_info_pages.sql   # test DB
+sudo mysql Tanjofoods_prod < tanjofoods/database/migrations/2026-12-07_product_info_pages.sql   # production DB
+sudo mysql Tanjofoods      -e "INSERT INTO schema_migrations (name) VALUES ('2026-12-07_product_info_pages.sql')"
+sudo mysql Tanjofoods_prod -e "INSERT INTO schema_migrations (name) VALUES ('2026-12-07_product_info_pages.sql')"
+```

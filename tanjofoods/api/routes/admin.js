@@ -9,6 +9,7 @@ const { setPrice, applyDuePrices } = require("../lib/prices");
 const images = require("../lib/images");
 const importer = require("../lib/product-import");
 const { REPORTS, toCsv } = require("../lib/reports");
+const qr = require("../lib/qr");
 
 const router = express.Router();
 const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
@@ -177,7 +178,8 @@ const PFIELDS = {   // editable product fields -> type
   name_en: "str", name_fr: "str", regional_name: "str", short_desc_en: "str", short_desc_fr: "str", long_desc_en: "str", long_desc_fr: "str",
   ingredients_en: "str", ingredients_fr: "str", allergens: "str", may_contain: "str", dietary_tags: "str", spice_level: "int",
   prep_type: ["READY_TO_EAT", "READY_TO_COOK", "READY_TO_DRINK"], storage_type: ["AMBIENT", "CHILLED", "FROZEN"],
-  shelf_life_days: "int", heating_instructions: "str", pack_size_value: "num", pack_size_unit: ["g", "kg", "ml", "L", "pcs", "pack"],
+  shelf_life_days: "int", heating_instructions: "str", heating_instructions_fr: "str",
+  storage_instructions_en: "str", storage_instructions_fr: "str", label_claims: "str", pack_size_value: "num", pack_size_unit: ["g", "kg", "ml", "L", "pcs", "pack"],
   pack_size_label: "str", units_per_case: "int", upc_barcode: "str", cost_price: "num", wholesale_price: "num", is_taxable: "bool",
   min_order_qty: "int", max_order_qty: "int", status: ["DRAFT", "ACTIVE", "COMING_SOON", "OUT_OF_STOCK", "HIDDEN", "DISCONTINUED"],
   is_featured: "bool", sort_order: "int",
@@ -238,7 +240,34 @@ async function productDetail(id) {
 }
 router.get("/products/template", (req, res) =>
   res.download(path.join(__dirname, "..", "..", "templates", "Tanjo_Foods_Product_Template.xlsx"), "Tanjo_Foods_Product_Template.xlsx"));
-router.get("/products/:id", wrap(async (req, res) => res.json(await productDetail(Number(req.params.id)))));
+
+/* QR codes for the packets – a permanent link to <shop>/p/<SKU> */
+router.get("/products/qr-codes.zip", wrap(async (req, res) => {
+  const [rows] = await pool.query("SELECT sku, name_en, name_fr, status FROM products ORDER BY sku");
+  const JSZip = require("jszip"), zip = new JSZip();
+  const lines = [["SKU", "Name (English)", "Name (French)", "Status", "QR link"]];
+  for (const r of rows) {
+    const url = qr.infoUrl(r.sku);
+    zip.file(`${r.sku}.svg`, qr.svg(url));
+    lines.push([r.sku, r.name_en, r.name_fr || "", r.status, url]);
+  }
+  zip.file("_index.csv", "\ufeff" + lines.map(l => l.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n"));
+  zip.file("_READ_ME.txt", "Tanjo Foods – QR codes for the packets\r\n\r\nOne SVG per product, named by SKU. SVG is a vector file: give it to the label designer, it stays sharp at any size.\r\n" +
+    "Print at least 2 x 2 cm, black on white, and keep the white border around the code.\r\nEach code opens the product's information page; the content can be changed in admin at any time - the printed code stays valid.\r\n");
+  const buf = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  await auth.audit(null, req.admin.admin_id, "product", null, "QR_DOWNLOAD_ALL", null, { count: rows.length });
+  res.set("Content-Disposition", `attachment; filename="Tanjo_QR_codes_${new Date().toISOString().slice(0, 10)}.zip"`).type("application/zip").send(buf);
+}));
+router.get("/products/:id/qr.svg", wrap(async (req, res) => {
+  const [[p]] = await pool.query("SELECT sku FROM products WHERE product_id = ?", [req.params.id]);
+  if (!p) throw bad("Product not found", 404);
+  res.set("Content-Disposition", `attachment; filename="${p.sku}_QR.svg"`).type("image/svg+xml").send(qr.svg(qr.infoUrl(p.sku)));
+}));
+router.get("/products/:id", wrap(async (req, res) => {
+  const d = await productDetail(Number(req.params.id));
+  try { d.info_url = qr.infoUrl(d.product.sku); } catch (e) { d.info_url = null; d.info_url_error = e.message; }
+  res.json(d);
+}));
 
 router.post("/products", wrap(async (req, res) => {
   const b = req.body || {};
