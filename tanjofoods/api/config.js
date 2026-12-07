@@ -29,7 +29,9 @@ module.exports = {
   paymentMode: () => String(env("PAYMENT_MODE", "MOCK")).toUpperCase(),
   imageDir: () => env("PRODUCT_IMAGE_DIR", ""),
   smtp: () => ({
-    host: env("SMTP_HOST", ""), port: Number(env("SMTP_PORT", 587)), secure: String(env("SMTP_SECURE", "false")) === "true",
+    host: env("SMTP_HOST", ""), port: Number(env("SMTP_PORT", 587)),
+    // port 465 = SSL from the start (Gmail etc.); SMTP_SECURE=true/false overrides
+    secure: env("SMTP_SECURE", "") ? String(env("SMTP_SECURE", "")) === "true" : Number(env("SMTP_PORT", 587)) === 465,
     user: env("SMTP_USER", ""), pass: env("SMTP_PASSWORD", env("SMTP_PASS", "")),
     from: env("MAIL_FROM", "Tanjo Foods <info@tanjofoods.com>"),
   }),
