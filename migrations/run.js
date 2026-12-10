@@ -606,6 +606,14 @@ const MIGRATIONS = [
     table: "product_master",
     columns: [["sub_discount_pct", "DECIMAL(5,2) NULL AFTER sub_costly"]],
   },
+  {
+    id: "015_indent_branch_edit",
+    table: "indent_header",
+    columns: [
+      ["branch_edited_by", "VARCHAR(100) NULL AFTER received_date"],   // branch changed the items while the indent was still Requested
+      ["branch_edited_date", "DATETIME NULL AFTER branch_edited_by"],
+    ],
+  },
 ];
 
 (async () => {

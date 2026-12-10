@@ -147,7 +147,8 @@ const checkIndentOwnerParam = async (req, res, next) => {
 };
 
 // Who may move an indent to which status: C by branch/external, A & D by kitchen, R by branch/external.
-// Q (sent back for changes) and its resubmission go through /indent/request-change and /indent/resubmit.
+// Q (sent back for changes) and its resubmission go through /indent/request-change and /indent/resubmit;
+// a branch changes a still-Requested (C) indent through /indent/edit.
 // I (invoiced) is set by head office through /invoice-setup after receipt.
 const TRANSITIONS = { C: [B, X], A: [K], D: [K], R: [B, X] };
 // Required current status for each move: accept a requested indent, dispatch an accepted one, receive after dispatch.
@@ -260,6 +261,8 @@ api("post", "/indent", [A, B, K, X], checkIndentWrite, dispatchBatches, runLegac
 api("get", "/indents/:org_id", ALL, scopeIndentList, runLegacy(IndentAction, "GetIndentList"));
 api("post", "/indent/request-change", [K], wrap((req) => indentFlow.requestChange(req.user, req.body || {}), "Request indent change"));
 api("post", "/indent/resubmit", [B, X], wrap((req) => indentFlow.resubmit(req.user, req.body || {}), "Resubmit indent"));
+// branch / customer edits its items while the indent is still Requested (same rules as resubmit)
+api("post", "/indent/edit", [B, X], wrap((req) => indentFlow.resubmit(req.user, req.body || {}), "Edit indent"));
 api("get", "/indentdetail/:org_id", ALL, checkIndentOwner, runLegacy(IndentAction, "GetIndentDetail"));
 api("get", "/indent-report/:org_id", ["R_INDENT"], runLegacy(IndentAction, "GetIndentReport"));
 api("get", "/production-monitoring/:org_id", [A, K], runLegacy(ProductionAction, "GetProductions"));
