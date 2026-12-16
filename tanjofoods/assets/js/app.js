@@ -154,7 +154,7 @@
     const pd = $(`[data-pdctl="${sku}"]`); if (pd) pd.innerHTML = pdBuy(bySku(sku));
   }
   const tagsHTML = p => (p.tags || []).map(x => `<span class="${x === "Spicy" ? "hot" : ""}">${esc(tagName(x))}</span>`).join("");
-  const noImg = (h = "") => `<div class="p-noimg" ${h}><div><span class="em">🥟</span>${t("photo_soon")}</div></div>`;
+  const noImg = (h = "") => `<div class="p-noimg" ${h}><div><span class="em">🥟</span></div></div>`;
 
   function card(p) {
     return `<article class="p-card">
