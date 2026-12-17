@@ -614,6 +614,43 @@ const MIGRATIONS = [
       ["branch_edited_date", "DATETIME NULL AFTER branch_edited_by"],
     ],
   },
+  {
+    // Meals: Veg / Non-Veg plans can carry a discount % off the weekly price (like Combo), with an optional offer label
+    id: "017_fixed_plan_discount",
+    table: "sub_plan",
+    columns: [["offer_label", "VARCHAR(60) NULL AFTER discount_pct"]],    // e.g. "Diwali offer" - shown to customers beside the discount
+  },
+  {
+    // Meals: discount codes (promotions) and the discount shown as its own line on the bill
+    id: "016_meal_promos",
+    table: "sub_order",
+    columns: [
+      ["regular_amount", "DECIMAL(10,2) NULL AFTER subtotal"],                 // meals at regular dish prices (before the plan discount)
+      ["promo_code", "VARCHAR(30) NULL AFTER regular_amount"],                 // discount code the customer applied to this week
+      ["promo_discount", "DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER promo_code"], // taken off the meals before delivery and tax
+    ],
+    sql: [
+      `CREATE TABLE IF NOT EXISTS sub_promo (
+        org_id VARCHAR(5) NOT NULL,
+        promo_code VARCHAR(30) NOT NULL,
+        description VARCHAR(200) NULL,
+        discount_type VARCHAR(1) NOT NULL DEFAULT 'P',
+        discount_value DECIMAL(10,2) NOT NULL,
+        min_subtotal DECIMAL(10,2) NULL,
+        valid_from DATE NULL,
+        valid_to DATE NULL,
+        max_uses INT NULL,
+        max_per_customer INT NULL DEFAULT 1,
+        new_customers_only VARCHAR(1) NOT NULL DEFAULT 'N',
+        status VARCHAR(1) NOT NULL DEFAULT 'A',
+        created_by VARCHAR(100) NULL,
+        created_date DATETIME NULL,
+        updated_by VARCHAR(100) NULL,
+        updated_date DATETIME NULL,
+        PRIMARY KEY (org_id, promo_code)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    ],
+  },
 ];
 
 (async () => {
@@ -630,6 +667,10 @@ const MIGRATIONS = [
   const [[{ hadPlanType }]] = await conn.query(
     "SELECT COUNT(*) AS hadPlanType FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'sub_plan' AND COLUMN_NAME = 'plan_type'", [database]);
   // remembered before the loop: products already used on an online menu get sub_enabled = Y when the column is first added
+  // remembered before the loop: until 017 the discount_pct stored on Veg / Non-Veg plans (seeded 25% by 013) was ignored -
+  // it is cleared once so no discount starts by itself; leadership sets one in Shop setup → Plans when they want an offer
+  const [[{ hadOfferLabel }]] = await conn.query(
+    "SELECT COUNT(*) AS hadOfferLabel FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'sub_plan' AND COLUMN_NAME = 'offer_label'", [database]);
   const [[{ hadSubEnabled }]] = await conn.query(
     "SELECT COUNT(*) AS hadSubEnabled FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'product_master' AND COLUMN_NAME = 'sub_enabled'", [database]);
   for (const m of MIGRATIONS) {
@@ -821,6 +862,24 @@ const MIGRATIONS = [
 
   const [dd] = await conn.query(`SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_master' AND COLUMN_NAME = 'sub_discount_pct'`);
   console.log(`014_dish_discount: ${dd[0].n ? "OK" : "MISSING"}`);
+
+  let fixedReset = 0;
+  if (!hadOfferLabel) {
+    const [r] = await conn.query(`UPDATE sub_plan SET discount_pct = 0 WHERE plan_type IN ('V','N') AND discount_pct <> 0`);
+    fixedReset = r.affectedRows;
+  }
+  console.log(`017_fixed_plan_discount: ${fixedReset ? `${fixedReset} Veg / Non-Veg plan(s) set to no discount (set one in Shop setup when wanted)` : "OK"}`);
+
+  // 016: the Kitchen and Operations Manager system roles get the meals kitchen list once
+  let kit = 0;
+  for (const { org_id } of orgs) {
+    const [[{ m }]] = await conn.query(`SELECT COUNT(*) AS m FROM role_screen WHERE org_id = ? AND screen_code = 'SUB_KITCHEN'`, [org_id]);
+    if (m) continue;
+    const [r] = await conn.query(`INSERT IGNORE INTO role_screen (org_id, role_id, screen_code, can_edit)
+                                  SELECT org_id, role_id, 'SUB_KITCHEN', 'N' FROM role_master WHERE org_id = ? AND role_id IN ('KITCHEN','OPS')`, [org_id]);
+    kit += r.affectedRows;
+  }
+  console.log(`016_meal_promos: ${kit ? "meals kitchen list given to the Kitchen and Operations roles" : "OK"}`);
   await conn.end();
 })().catch((e) => {
   console.error("Migration failed:", e.message);

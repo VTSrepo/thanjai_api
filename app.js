@@ -359,6 +359,8 @@ api("post", "/shop/meals", [S], wrap((req) => subscriptionModule.saveMeals(req.u
 api("post", "/shop/skip", [S], wrap((req) => subscriptionModule.skipWeek(req.user, req.body || {}), "Shop skip"));
 api("post", "/shop/subscription", [S], wrap((req) => subscriptionModule.manageSubscription(req.user, req.body || {}), "Shop subscription"));
 api("post", "/shop/card", [S], wrap((req) => subscriptionModule.cardSetup(req.user, req.body || {}), "Shop card"));
+api("post", "/shop/promo/check", [S], wrap((req) => subscriptionModule.promoPreview(req.user, req.body || {}), "Shop discount code"));
+api("post", "/shop/promo", [S], wrap((req) => subscriptionModule.applyPromo(req.user, req.body || {}), "Shop apply discount code"));
 api("get", "/shop/card/confirm", [S], wrap((req) => subscriptionModule.cardConfirm(req.user, req.query.ref), "Shop card confirm"));
 // staff
 api("get", "/sub/settings/:org_id", ["SUB_SETUP", "SUB_ORDERS"], wrap((req) => subscriptionModule.getSettings(req.user.org_id), "Shop settings"));
@@ -373,10 +375,16 @@ api("post", "/sub/dishes/pricing", ["SUB_SETUP:E"], wrap((req) => subscriptionMo
 api("post", "/sub/plans/defaults", ["SUB_SETUP:E"], wrap((req) => subscriptionModule.savePlanDefaults(req.user, req.body || {}), "Plan default discounts"));
 api("post", "/sub/dishes/import", ["SUB_SETUP:E"], wrap((req) => subscriptionModule.importDishPrices(req.user, req.body || {}), "Import dish prices"));
 api("get", "/sub/summary/:org_id", ["SUB_ORDERS", "SUB_SETUP", "SUB_CUSTOMERS"], wrap((req) => subscriptionModule.summary(req.user.org_id), "Online summary"));
-api("get", "/sub/weeks/:org_id", ["SUB_SETUP", "SUB_ORDERS"], wrap((req) => subscriptionModule.listWeeks(req.user.org_id), "Menu weeks"));
+api("get", "/sub/weeks/:org_id", ["SUB_SETUP", "SUB_ORDERS", "SUB_KITCHEN"], wrap((req) => subscriptionModule.listWeeks(req.user.org_id), "Menu weeks"));
 api("get", "/sub/week/:org_id/:date", ["SUB_SETUP", "SUB_ORDERS"], wrap((req) => subscriptionModule.getWeek(req.user.org_id, req.params.date), "Menu week"));
 api("post", "/sub/week", ["SUB_SETUP:E"], wrap((req) => subscriptionModule.saveWeek(req.user, req.body || {}), "Save menu week"));
-api("get", "/sub/orders/:org_id/:date", ["SUB_ORDERS"], wrap((req) => subscriptionModule.weekOrders(req.user.org_id, req.params.date), "Online orders"));
+// kitchen users never get prices or addresses, even when their role also has Online orders
+api("get", "/sub/orders/:org_id/:date", ["SUB_ORDERS"], wrap((req) => (req.user.user_type === "K"
+  ? subscriptionModule.kitchenList(req.user.org_id, req.params.date)
+  : subscriptionModule.weekOrders(req.user.org_id, req.params.date)), "Online orders"));
+api("get", "/sub/kitchen-list/:org_id/:date", ["SUB_KITCHEN", "SUB_ORDERS"], wrap((req) => subscriptionModule.kitchenList(req.user.org_id, req.params.date), "Meals kitchen list"));
+api("get", "/sub/promos/:org_id", ["SUB_SETUP"], wrap((req) => subscriptionModule.listPromos(req.user.org_id), "Discount codes"));
+api("post", "/sub/promo", ["SUB_SETUP:E"], wrap((req) => subscriptionModule.savePromo(req.user, req.body || {}), "Save discount code"));
 api("post", "/sub/cutoff", ["SUB_ORDERS:E"], wrap((req) => subscriptionModule.runCutoff(req.user, (req.body || {}).delivery_date), "Cutoff"));
 api("post", "/sub/kitchen", ["SUB_ORDERS:E"], wrap((req) => subscriptionModule.sendToKitchen(req.user, (req.body || {}).delivery_date), "Send to kitchen"));
 api("post", "/sub/order/charge", ["SUB_ORDERS:E"], wrap((req) => subscriptionModule.chargeOrder(req.user, req.body || {}), "Charge order"));

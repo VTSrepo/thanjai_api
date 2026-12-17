@@ -24,6 +24,7 @@ const SCREENS = [
   { code: 'SUB_ORDERS', label: 'Online orders (weekly meals)', group: 'Online subscriptions' },
   { code: 'SUB_SETUP', label: 'Plans, weekly menu, delivery zones, shop settings', group: 'Online subscriptions' },
   { code: 'SUB_CUSTOMERS', label: 'Subscribers', group: 'Online subscriptions' },
+  { code: 'SUB_KITCHEN', label: 'Meals kitchen list (dishes, quantities, order no., customer name - no prices or addresses)', group: 'Online subscriptions' },
   { code: 'RES_BOOKINGS', label: 'Reservations: floor plan, bookings, staff blocks', group: 'Reservations' },
   { code: 'RES_REPORTS', label: 'Reservation reports (print for the board)', group: 'Reservations' },
   { code: 'RES_SETUP', label: 'Reservation setup: tables, seatings, limits, closed dates', group: 'Reservations' },
@@ -47,13 +48,13 @@ const DEFAULT_ROLES = [
     screens: {
       DASHBOARD: 'V', INDENTS: 'V', INVOICE_SETUP: 'E', BATCHES: 'E', INVENTORY: 'E', STOCK_IMPORT: 'E',
       PAYMENTS: 'E', R_INVOICES: 'V', R_INDENT: 'V', R_PRODUCTION: 'V', R_BATCH: 'V', M_PRODUCT: 'V',
-      SUB_ORDERS: 'E', SUB_SETUP: 'E', SUB_CUSTOMERS: 'V',
+      SUB_ORDERS: 'E', SUB_SETUP: 'E', SUB_CUSTOMERS: 'V', SUB_KITCHEN: 'V',
       RES_BOOKINGS: 'E', RES_REPORTS: 'V', RES_SETUP: 'E',
     },
   },
   {
     role_id: 'KITCHEN', role_name: 'Kitchen', scope: 'K', description: 'Accept and dispatch indents',
-    screens: { INDENTS: 'E', BATCHES: 'E', INVENTORY: 'V', TIMESHEET: 'E' },
+    screens: { INDENTS: 'E', BATCHES: 'E', INVENTORY: 'V', TIMESHEET: 'E', SUB_KITCHEN: 'V' },
   },
   {
     role_id: 'BRANCH', role_name: 'Branch', scope: 'B', description: 'Order, receive, invoices, table reservations',
