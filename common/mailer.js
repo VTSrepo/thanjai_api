@@ -31,17 +31,25 @@ const transport = () => {
 
 const list = (to) => (Array.isArray(to) ? to : String(to || '').split(/[,;]/)).map((s) => s.trim()).filter(Boolean);
 
+// A module can send from its own mailbox: account = { host, port, user, pass, from }. Without it the SMTP_* settings above are used.
+const own = new Map();
+const ownTransport = (a) => {
+  const id = `${a.host}:${a.port}:${a.user}`;
+  if (!own.has(id)) own.set(id, nodemailer.createTransport({ host: a.host, port: a.port, secure: a.port === 465, auth: { user: a.user, pass: a.pass }, connectionTimeout: 15000, greetingTimeout: 15000 }));
+  return own.get(id);
+};
+
 /** Sends one e-mail. Never throws: returns { sent: true } or { sent: false, reason }. */
-const send = async ({ to, subject, html, text, replyTo }) => {
+const send = async ({ to, subject, html, text, replyTo, account }) => {
   const rcpt = list(to);
   if (!rcpt.length) return { sent: false, reason: 'no recipient' };
-  if (!configured()) {
+  if (!(account ? nodemailer : configured())) {
     console.info(`[mail] not sent (SMTP not set up) to ${rcpt.join(', ')}: ${subject}`);
     return { sent: false, reason: 'not configured' };
   }
   try {
-    await transport().sendMail({
-      from: process.env.MAIL_FROM || process.env.SMTP_USER,
+    await (account ? ownTransport(account) : transport()).sendMail({
+      from: account ? account.from : process.env.MAIL_FROM || process.env.SMTP_USER,
       to: rcpt.join(', '),
       subject,
       html,

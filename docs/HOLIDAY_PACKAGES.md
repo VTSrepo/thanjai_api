@@ -45,7 +45,7 @@ On Linux hosting `/holidaypackage` in small letters is a different address: alwa
 | `HOLIDAY_PAYMENT_MODE` | `TEST` for client review with practice payments. **Remove it before going live.** |
 | `HOLIDAY_STRIPE_SECRET_KEY` | Stripe key: `sk_test_...` first, then `sk_live_...`. Empty = `STRIPE_SECRET_KEY` is used if there is one |
 | `HOLIDAY_STRIPE_WEBHOOK_SECRET` | `whsec_...` from section 5 |
-| `SMTP_*`, `MAIL_FROM` | Already set for reservations, nothing to do |
+| `HOLIDAY_SMTP_USER`, `HOLIDAY_SMTP_PASS`, `HOLIDAY_MAIL_FROM` | Own mailbox: `thanjaicaterers@gmail.com`, its Gmail app password, `Thanjai Caterers <thanjaicaterers@gmail.com>`. Empty = the shared `SMTP_*` mailbox (thanjairestaurant@gmail.com). Never change `SMTP_*`: reservations and meals use it |
 
 With no Stripe key and no TEST mode the page is visible but customers cannot pay.
 
