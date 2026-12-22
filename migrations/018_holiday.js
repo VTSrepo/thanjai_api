@@ -1,5 +1,5 @@
 // Holiday Packages page (/holiday): tables + starting data. Called by run.js; safe to run again.
-const { PACKAGES, DISHES, SETTINGS, LABEL_FR } = require("../common/holiday_seed");
+const { PACKAGES, DISHES, ADDONS, SETTINGS, LABEL_FR } = require("../common/holiday_seed");
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS hol_settings (
@@ -19,6 +19,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS hol_dish (
     org_id VARCHAR(5) NOT NULL, dish_id VARCHAR(60) NOT NULL,
     dish_name VARCHAR(100) NOT NULL, dish_name_fr VARCHAR(100) NULL, category VARCHAR(20) NOT NULL, diet VARCHAR(1) NOT NULL DEFAULT 'V',
+    costly VARCHAR(1) NOT NULL DEFAULT 'N',        -- Y = counts toward the package's costly limit (shown as Premium)
     status VARCHAR(1) NOT NULL DEFAULT 'A',        -- A available, S sold out
     sort_order INT NOT NULL DEFAULT 0,
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
@@ -29,10 +30,17 @@ const TABLES = [
     name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL,
     price_veg DECIMAL(10,2) NOT NULL, price_nonveg DECIMAL(10,2) NOT NULL,
     quantities VARCHAR(500) NULL, quantities_fr VARCHAR(500) NULL, included VARCHAR(300) NULL, included_fr VARCHAR(300) NULL,
-    menu LONGTEXT NOT NULL,                        -- JSON {V:[{key,label,label_fr,choose,dishes:[dish_id]}],N:[...]}
+    max_costly_veg INT NULL, max_costly_nonveg INT NULL, -- costly dishes a customer may choose; NULL = no limit
+    menu LONGTEXT NOT NULL,                        -- JSON {V:[{key,label,label_fr,choose,mode,dishes:[dish_id]}],N:[...]}; mode qty = choose pieces, mixed freely
     status VARCHAR(1) NOT NULL DEFAULT 'A', sort_order INT NOT NULL DEFAULT 0,
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
     PRIMARY KEY (org_id, package_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS hol_addon (
+    addon_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, org_id VARCHAR(5) NOT NULL,
+    addon_name VARCHAR(100) NOT NULL, addon_name_fr VARCHAR(100) NULL, size VARCHAR(40) NOT NULL, size_fr VARCHAR(40) NULL,
+    price DECIMAL(10,2) NOT NULL, diet VARCHAR(1) NOT NULL DEFAULT 'V', status VARCHAR(1) NOT NULL DEFAULT 'A', sort_order INT NOT NULL DEFAULT 0,
+    updated_by VARCHAR(100) NULL, updated_date DATETIME NULL, KEY ix_hol_addon (org_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS hol_order (
     order_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, org_id VARCHAR(5) NOT NULL,
@@ -46,6 +54,7 @@ const TABLES = [
     lang VARCHAR(2) NOT NULL DEFAULT 'en',         -- language of the customer's messages: en | fr
     requests VARCHAR(2000) NULL, staff_note VARCHAR(1000) NULL,
     items LONGTEXT NOT NULL,                       -- JSON snapshot of packages, dishes and prices as ordered
+    addons LONGTEXT NULL,                          -- JSON snapshot of the top-ups; their amount is part of regular_amount and subtotal
     regular_amount DECIMAL(10,2) NOT NULL, discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0, subtotal DECIMAL(10,2) NOT NULL,
     gst_amount DECIMAL(10,2) NOT NULL DEFAULT 0, qst_amount DECIMAL(10,2) NOT NULL DEFAULT 0, total DECIMAL(10,2) NOT NULL,
     mail_status VARCHAR(200) NULL, staff_mail_status VARCHAR(200) NULL, wa_status VARCHAR(200) NULL,
@@ -81,11 +90,47 @@ async function upgradePreview(conn) {
   return true;
 }
 
+/** Second release: costly dishes, breads and desserts by quantity, Main Course, Chapathi, top-ups, 11:30-21:30. Runs once; edits made in the admin stay. */
+async function upgradeOptions(conn) {
+  const [cols] = await conn.query("SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hol_dish'");
+  if (!cols.length || cols.some((x) => x.c.toLowerCase() === "costly")) return false;
+  const add = (sql) => conn.query(sql).catch((e) => { if (e.code !== "ER_DUP_FIELDNAME") throw e; }); // repeatable if a run was interrupted
+  await add("ALTER TABLE hol_package ADD COLUMN max_costly_veg INT NULL AFTER included_fr, ADD COLUMN max_costly_nonveg INT NULL AFTER max_costly_veg");
+  await add("ALTER TABLE hol_order ADD COLUMN addons LONGTEXT NULL AFTER items");
+  const chapathi = DISHES.find((d) => d.dish_id === "chapathi");
+  await conn.query(`INSERT IGNORE INTO hol_dish (org_id, dish_id, dish_name, dish_name_fr, category, diet, sort_order) SELECT DISTINCT org_id, ?, ?, ?, 'bread', 'V', ? FROM hol_package`,
+    [chapathi.dish_id, chapathi.dish_name, chapathi.dish_name_fr, chapathi.sort_order]);
+  const [packs] = await conn.query("SELECT org_id, package_id, menu, quantities, quantities_fr FROM hol_package");
+  for (const p of packs) {
+    const menu = JSON.parse(p.menu); const seed = PACKAGES.find((x) => x.package_id === p.package_id);
+    for (const g of [...menu.V, ...menu.N]) {
+      if (g.key === "rice") { g.label = "Main Course"; g.label_fr = LABEL_FR["Main Course"]; }
+      if (g.key === "bread" || g.key === "dessert") {
+        g.mode = "qty";
+        if (seed) g.choose = seed.menu.V.find((x) => x.key === g.key).choose;
+        if (g.key === "dessert") { g.label = "Dessert"; g.label_fr = "Dessert"; }
+        if (g.key === "bread" && !g.dishes.includes("chapathi")) g.dishes.push("chapathi");
+      }
+    }
+    const en = String(p.quantities || "").replace(/(\d+) naans?\b/g, "$1 breads").replace(/(\d+) gulab jamuns?\b/g, "$1 dessert portions");
+    const fr = String(p.quantities_fr || "").replace(/(\d+) naans?\b/g, "$1 pains").replace(/(\d+) gulab jamuns?\b/g, "$1 portions de dessert");
+    await conn.query("UPDATE hol_package SET menu = ?, quantities = ?, quantities_fr = ?, max_costly_veg = ?, max_costly_nonveg = ? WHERE org_id = ? AND package_id = ?",
+      [JSON.stringify(menu), en || null, fr || null, seed ? seed.max_costly_veg : null, seed ? seed.max_costly_nonveg : null, p.org_id, p.package_id]);
+  }
+  await conn.query("UPDATE hol_settings SET day_start = ?, day_end = ?", [SETTINGS.day_start, SETTINGS.day_end]);
+  // last on purpose: this column marks the upgrade as done
+  await conn.query("ALTER TABLE hol_dish ADD COLUMN costly VARCHAR(1) NOT NULL DEFAULT 'N' AFTER diet");
+  return true;
+}
+
 module.exports = async function holiday(conn, orgs) {
-  const upgraded = await upgradePreview(conn);
+  let upgraded = await upgradePreview(conn);
+  upgraded = (await upgradeOptions(conn)) || upgraded;
+  const [[{ hadAddons }]] = await conn.query("SELECT COUNT(*) AS hadAddons FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hol_addon'");
   for (const t of TABLES) await conn.query(t);
   let seeded = 0;
   for (const { org_id } of orgs) {
+    if (!Number(hadAddons)) for (const a of ADDONS) await conn.query("INSERT INTO hol_addon SET ?", [{ org_id, ...a }]);
     // settings row = marker: starting data is loaded once, so packages or dishes deleted later never come back
     const [s] = await conn.query("INSERT IGNORE INTO hol_settings SET ?", [{ org_id, ...SETTINGS, updated_by: "migration", updated_date: new Date() }]);
     if (!s.affectedRows) continue;
@@ -97,5 +142,5 @@ module.exports = async function holiday(conn, orgs) {
     }
     seeded++;
   }
-  console.log(`018_holiday: ${seeded ? `packages, dishes and settings created for ${seeded} organisation(s)` : upgraded ? "updated to pickup + French" : "OK"}`);
+  console.log(`018_holiday: ${seeded ? `packages, dishes and settings created for ${seeded} organisation(s)` : upgraded ? "updated to the latest version" : "OK"}`);
 };

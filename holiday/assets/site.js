@@ -25,7 +25,7 @@
 
   const API = document.querySelector('meta[name=holiday-api]').content;
   let info; let dish = {}; let S; let loadedAt;
-  const st = { diet: 'V', pkg: null, picks: {}, lines: [], editing: -1, sameDay: true };
+  const st = { diet: 'V', pkg: null, picks: {}, lines: [], addons: {}, editing: -1, sameDay: true };
 
   const api = async (url, body) => {
     let r;
@@ -34,14 +34,24 @@
     if (!r.ok) throw Object.assign(new Error(j.message || t.wrong), j);
     return j;
   };
-  const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ diet: st.diet, pkg: st.pkg, picks: st.picks, lines: st.lines, editing: st.editing, sameDay: st.sameDay, wa: $('whatsapp_ok').checked, f: Object.fromEntries(FIELDS.map((k) => [k, $(k).value])) })); } catch (e) { /* private mode */ } };
+  const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ diet: st.diet, pkg: st.pkg, picks: st.picks, lines: st.lines, addons: st.addons, editing: st.editing, sameDay: st.sameDay, wa: $('whatsapp_ok').checked, f: Object.fromEntries(FIELDS.map((k) => [k, $(k).value])) })); } catch (e) { /* private mode */ } };
   const say = (x) => { $('live').textContent = x; };
   const pkg = (id) => info.packages.find((p) => p.package_id === id);
   const regular = (p, d) => (d === 'V' ? p.price_veg : p.price_nonveg);
   const offer = (n) => cents(n * (1 - S.discount_pct / 100));
   const priceHtml = (p, d) => `${S.discount_pct ? `<s><span class="sr">${t.regular} </span>${cad(regular(p, d))}</s>` : ''}${cad(offer(regular(p, d)))}`;
   const groups = () => pkg(st.pkg).menu[st.diet];
-  const missing = () => groups().filter((g) => (st.picks[g.key] || []).length < g.choose);
+  // a course is chosen by dish (list of ids) or, for mode qty, by pieces ({ id: pieces })
+  const isQty = (g) => g.mode === 'qty';
+  const count = (g, m) => (isQty(g) ? Object.values(m || {}).reduce((x, n) => x + n, 0) : (m || []).length);
+  const ids = (g, m) => (isQty(g) ? Object.keys(m || {}).filter((d) => m[d] > 0) : m || []);
+  const names = (g, m) => ids(g, m).map((d) => `${isQty(g) ? `${m[d]} × ` : ''}${nm(dish[d], 'dish_name')}`);
+  const done = (g, m) => (isQty(g) ? count(g, m) > 0 : count(g, m) >= g.choose);
+  const missing = () => groups().filter((g) => !done(g, st.picks[g.key]));
+  const cap = () => { const p = pkg(st.pkg); return st.diet === 'V' ? p.max_costly_veg : p.max_costly_nonveg; };
+  const costly = (d) => dish[d] && dish[d].costly === 'Y';
+  const costlyCount = () => groups().reduce((x, g) => x + ids(g, st.picks[g.key]).filter(costly).length, 0);
+  const capped = () => cap() !== null && cap() !== undefined && groups().some((g) => g.dishes.some(costly));
 
   // ---- packages ----
   function drawPackages() {
@@ -54,9 +64,12 @@
     st.pkg = id; st.picks = {};
     // keep dishes that also exist in the new package or side; tick courses that have only one possible dish
     groups().forEach((g) => {
-      const can = g.dishes.filter((d) => dish[d] && dish[d].status === 'A');
-      st.picks[g.key] = can.length === g.choose ? can : ((picks || {})[g.key] || []).filter((d) => can.includes(d)).slice(0, g.choose);
+      const can = g.dishes.filter((d) => dish[d] && dish[d].status === 'A'); const old = (picks || {})[g.key];
+      if (isQty(g)) { let left = g.choose; st.picks[g.key] = {}; if (old && !Array.isArray(old)) Object.keys(old).forEach((d) => { const n = Math.min(old[d], left); if (can.includes(d) && n > 0) { st.picks[g.key][d] = n; left -= n; } }); return; }
+      st.picks[g.key] = can.length === g.choose ? can : (Array.isArray(old) ? old : []).filter((d) => can.includes(d)).slice(0, g.choose);
     });
+    // another package can have a lower premium limit
+    if (capped()) { let extra = costlyCount() - cap(); groups().slice().reverse().forEach((g) => ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { if (isQty(g)) delete st.picks[g.key][d]; else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); extra -= 1; } })); }
     drawPackages(); drawBuild(); save();
     if (scroll) { $('dishes').scrollIntoView(); $('h-build').focus({ preventScroll: true }); }
   }
@@ -68,22 +81,43 @@
     const p = pkg(st.pkg);
     $('h-build').textContent = `${nm(p, 'name')}, ${dietName(st.diet).toLowerCase()}`;
     $('buildIntro').innerHTML = `${esc(t.serves(p.serves))}. ${p.quantities ? `<b>${t.quantity}</b> ${esc(nm(p, 'quantities'))}.` : ''}`;
-    $('courses').innerHTML = groups().map((g) => `<fieldset id="c-${g.key}" data-key="${g.key}"><legend><h3>${esc(nm(g, 'label'))}</h3><span class="count"></span></legend>
-      <div class="opts">${g.dishes.filter((d) => dish[d]).map((d) => `<label class="opt"><input type="${g.choose === 1 ? 'radio' : 'checkbox'}" name="d-${g.key}" value="${esc(d)}"${dish[d].status === 'A' ? '' : ' data-out'}><span>${esc(nm(dish[d], 'dish_name'))}</span>${dish[d].status === 'A' ? '' : `<em>${t.soldOut}</em>`}</label>`).join('')}</div></fieldset>`).join('')
+    const tag = (d) => `${costly(d) ? `<i class="prem">${t.premium}</i>` : ''}${dish[d].status === 'A' ? '' : `<em>${t.soldOut}</em>`}`;
+    $('courses').innerHTML = (capped() ? `<p class="cap" id="cap" role="status"></p>` : '') + groups().map((g) => `<fieldset id="c-${g.key}" data-key="${g.key}"><legend><h3>${esc(nm(g, 'label'))}</h3><span class="count"></span></legend>
+      <div class="opts${isQty(g) ? ' wide' : ''}">${g.dishes.filter((d) => dish[d]).map((d) => { const n = esc(nm(dish[d], 'dish_name')); return isQty(g)
+        ? `<div class="opt pcs" data-d="${esc(d)}"><span>${n}${tag(d)}</span><button type="button" class="rest" data-act="rest">${t.rest}</button><div class="qty"><button type="button" data-act="minus" aria-label="${t.less}: ${n}">−</button><input type="number" inputmode="numeric" min="0" max="${g.choose}" aria-label="${esc(t.qtyOf(nm(dish[d], 'dish_name')))}"><button type="button" data-act="plus" aria-label="${t.more}: ${n}">+</button></div></div>`
+        : `<label class="opt"><input type="${g.choose === 1 ? 'radio' : 'checkbox'}" name="d-${g.key}" value="${esc(d)}"${dish[d].status === 'A' ? '' : ' data-out'}><span>${n}</span>${tag(d)}</label>`; }).join('')}</div></fieldset>`).join('')
       + (p.included ? `<p class="fixed"><b>${t.also}</b> ${esc(nm(p, 'included'))}.</p>` : '');
     syncBuild();
   }
   function syncBuild() {
+    const atCap = capped() && costlyCount() >= cap();
+    if (capped()) { $('cap').textContent = atCap ? t.capHit(cap()) : t.capNote(cap()); $('cap').classList.toggle('hit', atCap); }
     groups().forEach((g) => {
-      const mine = st.picks[g.key] || []; const full = mine.length >= g.choose; const box = $(`c-${g.key}`);
-      const c = box.querySelector('.count'); c.textContent = full ? t.allChosen(g.choose) : mine.length ? t.toGo(g.choose, g.choose - mine.length) : t.chooseN(g.choose); c.classList.toggle('full', full);
-      box.querySelectorAll('input').forEach((i) => { i.checked = mine.includes(i.value); i.disabled = 'out' in i.dataset || (g.choose > 1 && full && !i.checked); });
+      const m = st.picks[g.key]; const n = count(g, m); const full = n >= g.choose; const box = $(`c-${g.key}`);
+      const c = box.querySelector('.count'); c.classList.toggle('full', full);
+      c.textContent = isQty(g) ? (n ? t.ofPieces(n, g.choose) : t.pieces(g.choose)) : full ? t.allChosen(g.choose) : n ? t.toGo(g.choose, g.choose - n) : t.chooseN(g.choose);
+      if (isQty(g)) {
+        box.querySelectorAll('.pcs').forEach((r) => { const d = r.dataset.d; const q = (m && m[d]) || 0; const stop = dish[d].status !== 'A' || full || (atCap && costly(d) && !q);
+          const inp = r.querySelector('input'); if (document.activeElement !== inp || Number(inp.value) !== q) inp.value = q; inp.disabled = dish[d].status !== 'A' || (!q && stop);
+          r.classList.toggle('on', q > 0); r.querySelector('[data-act=minus]').disabled = !q; r.querySelector('[data-act=plus]').disabled = stop; r.querySelector('.rest').hidden = stop || g.choose - n < 2; });
+        return;
+      }
+      const swap = g.choose === 1 && m && m.some(costly); // changing one premium dish for another keeps the number the same
+      box.querySelectorAll('input').forEach((i) => { i.checked = m.includes(i.value); i.disabled = 'out' in i.dataset || (g.choose > 1 && full && !i.checked) || (atCap && costly(i.value) && !i.checked && !swap); });
     });
     const p = pkg(st.pkg);
-    $('menuCard').innerHTML = `<h3>${esc(nm(p, 'name'))}</h3><p>${esc(t.servesIn(dietName(st.diet), p.serves))}</p><dl>${groups().map((g) => { const m = st.picks[g.key] || []; const left = g.choose - m.length;
-      return `<div><dt>${esc(nm(g, 'label'))}</dt>${m.map((d) => `<dd>${esc(nm(dish[d], 'dish_name'))}</dd>`).join('')}${left ? `<dd class="todo">${t.still(left)}</dd>` : ''}</div>`; }).join('')}</dl>
+    $('menuCard').innerHTML = `<h3>${esc(nm(p, 'name'))}</h3><p>${esc(t.servesIn(dietName(st.diet), p.serves))}</p><dl>${groups().map((g) => { const m = st.picks[g.key]; const left = g.choose - count(g, m);
+      return `<div><dt>${esc(nm(g, 'label'))}</dt>${names(g, m).map((x) => `<dd>${esc(x)}</dd>`).join('')}${left ? `<dd class="todo">${isQty(g) && count(g, m) ? t.morePieces(left) : t.still(left)}</dd>` : ''}</div>`; }).join('')}</dl>
       <p class="sum">${priceHtml(p, st.diet)}</p><button type="button" class="btn" data-act="add">${st.editing >= 0 ? t.update : t.add}</button><p class="err" id="e-build" role="alert"></p>`;
     drawBar();
+  }
+  /** Sets the pieces of one dish, never above what is still included */
+  function setPieces(el, change) {
+    const row = el.closest('.pcs'); const key = row.closest('fieldset').dataset.key; const d = row.dataset.d; const g = groups().find((x) => x.key === key); const m = st.picks[key];
+    const others = count(g, m) - (m[d] || 0); const want = change((m[d] || 0), g.choose - others);
+    const n = Math.max(0, Math.min(g.choose - others, Math.floor(Number(want)) || 0));
+    if (n) m[d] = n; else delete m[d];
+    syncBuild(); save();
   }
   function add() {
     const m = missing();
@@ -97,26 +131,43 @@
     const name = nm(pkg(st.pkg), 'name');
     st.editing = -1; st.pkg = null; st.picks = {};
     drawPackages(); drawBuild(); drawBill(); save();
-    say(t.added(name)); $('order').scrollIntoView();
+    drawTopups(); say(t.added(name)); ($('topups').hidden ? $('order') : $('topups')).scrollIntoView();
+  }
+
+  // ---- top-ups ----
+  function drawTopups() {
+    const list = info.addons || []; $('topups').hidden = !list.length;
+    $('topIntro').textContent = t.topIntro + (S.discount_pct ? t.topOffer(num(S.discount_pct)) : '');
+    $('topList').innerHTML = list.map((a) => { const q = st.addons[a.addon_id] || 0; const n = esc(nm(a, 'addon_name')); return `<div class="top-item${q ? ' on' : ''}" data-a="${a.addon_id}"><i class="mark ${a.diet === 'V' ? 'veg' : 'non'}" role="img" aria-label="${t[a.diet]}"></i><span class="n">${n}<small>${esc(nm(a, 'size'))}</small></span><b>${cad(a.price)}</b>
+      <div class="qty"><button type="button" data-act="topless" aria-label="${t.less}: ${n}"${q ? '' : ' disabled'}>−</button><span>${q}</span><button type="button" data-act="topmore" aria-label="${t.more}: ${n}"${q < 20 ? '' : ' disabled'}>+</button></div></div>`; }).join('');
+  }
+  const topups = () => (info.addons || []).filter((a) => st.addons[a.addon_id] > 0).map((a) => ({ ...a, qty: st.addons[a.addon_id] }));
+  function setTopup(b, step) {
+    const id = b.closest('[data-a]').dataset.a; const act = b.dataset.act; const n = Math.max(0, Math.min(20, (st.addons[id] || 0) + step));
+    if (n) st.addons[id] = n; else delete st.addons[id];
+    drawTopups(); drawBill(); save();
+    const again = document.querySelector(`#topList [data-a="${id}"] [data-act=${act}]:not(:disabled)`) || document.querySelector(`#topList [data-a="${id}"] button:not(:disabled)`); if (again) again.focus({ preventScroll: true });
   }
 
   // ---- bill ----
   function price() {
-    const reg = cents(st.lines.reduce((x, l) => x + regular(pkg(l.package_id), l.diet) * l.qty, 0));
-    const sub = cents(st.lines.reduce((x, l) => x + offer(regular(pkg(l.package_id), l.diet)) * l.qty, 0));
+    const extra = topups().reduce((x, a) => x + a.price * a.qty, 0);
+    const reg = cents(st.lines.reduce((x, l) => x + regular(pkg(l.package_id), l.diet) * l.qty, 0) + extra);
+    const sub = cents(st.lines.reduce((x, l) => x + offer(regular(pkg(l.package_id), l.diet)) * l.qty, 0) + extra);
     const tax = (x) => (S.taxable === 'Y' ? cents(sub * x / 100) : 0);
     const gst = tax(S.gst_rate); const qst = tax(S.qst_rate);
     return { reg, sub, gst, qst, total: cents(sub + gst + qst) };
   }
   function drawBill(error) {
     const n = st.lines.reduce((x, l) => x + l.qty, 0); $('cartCount').textContent = n;
-    if (!n) { $('bill').innerHTML = `<p class="hint">${t.empty}</p><p style="margin-top:18px"><a class="btn line" href="#packages">${t.see}</a></p>`; return drawBar(); }
+    if (!n) { $('bill').innerHTML = `<p class="hint">${topups().length ? t.topNeed : t.empty}</p><p style="margin-top:18px"><a class="btn line" href="#packages">${t.see}</a></p>`; return drawBar(); }
     const p = price(); const row = (a, b, c = '') => `<tr class="${c}"><td>${a}</td><td>${b}</td></tr>`;
     const off = info.payment_mode === 'off' || S.ordering_open !== 'Y';
     $('bill').innerHTML = st.lines.map((l, i) => { const k = pkg(l.package_id); return `<div class="line-item"><div class="t"><span>${esc(nm(k, 'name'))}</span><span>${cad(regular(k, l.diet) * l.qty)}</span></div>
-      <p>${esc(t.servesIn(dietName(l.diet), k.serves, l.qty))}</p><p>${k.menu[l.diet].map((g) => l.picks[g.key].map((d) => esc(nm(dish[d], 'dish_name'))).join(', ')).join(', ')}</p>
+      <p>${esc(t.servesIn(dietName(l.diet), k.serves, l.qty))}</p><p>${k.menu[l.diet].map((g) => esc(names(g, l.picks[g.key]).join(', '))).join(', ')}</p>
       <div class="acts"><div class="qty"><button type="button" data-act="less" data-i="${i}" aria-label="${t.less}: ${esc(nm(k, 'name'))}">−</button><span>${l.qty}</span><button type="button" data-act="more" data-i="${i}" aria-label="${t.more}: ${esc(nm(k, 'name'))}">+</button></div>
       <button type="button" class="link" data-act="edit" data-i="${i}">${t.change}</button><button type="button" class="link" data-act="del" data-i="${i}">${t.remove}</button></div></div>`; }).join('')
+      + topups().map((a) => `<div class="line-item"><div class="t"><span>${a.qty} × ${esc(nm(a, 'addon_name'))}</span><span>${cad(a.price * a.qty)}</span></div><p>${esc(nm(a, 'size'))}</p><div class="acts"><button type="button" class="link" data-act="topdel" data-id="${a.addon_id}">${t.remove}</button></div></div>`).join('')
       + `<table class="sums">${p.reg > p.sub ? row(t.off(num(S.discount_pct)), `−${cad(p.reg - p.sub)}`, 'off') : ''}${p.gst ? row(t.gst(num(S.gst_rate)), cad(p.gst)) : ''}${p.qst ? row(t.qst(num(S.qst_rate)), cad(p.qst)) : ''}${row(t.total, cad(p.total), 'tot')}</table>
       <a class="link" href="#packages">${t.another}</a><p class="err" id="e-pay" role="alert">${esc(error || '')}</p>
       <button type="button" class="btn" data-act="pay"${off ? ' disabled' : ''}>${t.pay(cad(p.total))}</button>
@@ -127,7 +178,7 @@
     const bar = $('bar'); bar.hidden = !(st.pkg || st.lines.length);
     if (bar.hidden) return;
     if (st.pkg) {
-      const g = groups(); const need = g.reduce((n, x) => n + x.choose, 0); const have = g.reduce((n, x) => n + (st.picks[x.key] || []).length, 0);
+      const need = groups().length; const have = need - missing().length;
       $('barText').innerHTML = `<b>${cad(offer(regular(pkg(st.pkg), st.diet)))}</b>${t.of(have, need)}`;
       $('barBtn').textContent = have < need ? t.next : st.editing >= 0 ? t.update : t.add; $('barBtn').dataset.act = 'add';
     } else { $('barText').innerHTML = `<b>${cad(price().total)}</b>${t.withTax}`; $('barBtn').textContent = t.goPay; $('barBtn').dataset.act = 'tobill'; }
@@ -179,7 +230,7 @@
     btn = $('bill').querySelector('[data-act=pay]'); btn.disabled = true; btn.textContent = t.opening;
     try {
       save();
-      const r = await api('api/order', { ...Object.fromEntries(FIELDS.map((k) => [k, $(k).value])), lang, whatsapp_ok: $('whatsapp_ok').checked, lines: st.lines, expected_total: price().total });
+      const r = await api('api/order', { ...Object.fromEntries(FIELDS.map((k) => [k, $(k).value])), lang, whatsapp_ok: $('whatsapp_ok').checked, lines: st.lines, addons: st.addons, expected_total: price().total });
       window.location.href = r.url;
     } catch (e) {
       if (e.reload) await load().catch(() => {});
@@ -204,6 +255,7 @@
       $('done').innerHTML = `<h1 style="font-size:clamp(36px,6vw,56px)" tabindex="-1">${t.done(esc(o.full_name.split(' ')[0]))}</h1><p class="lead">${t.thanks(esc(o.email), o.whatsapp_ok === 'Y')}</p>
         <div class="slip"><dl class="facts">${f(t.orderNo, esc(o.order_no))}${f(t.pickup, `${day(o.pickup_date)}, ${clock(o.pickup_time)}`)}${f(t.where, esc(S.pickup_address))}${f(t.party, `${day(o.event_date)}, ${clock(o.event_time)}`)}${f(t.reqShort, esc(o.requests))}${f(t.payment, o.pay_mode === 'mock' ? t.testPaid : t.paid(esc(o.card_brand), esc(o.card_last4)))}</dl>
         ${o.items.map((l) => `<div class="line-item"><div class="t"><span>${l.qty > 1 ? `${l.qty} × ` : ''}${esc(nm(l, 'name'))}</span><span>${cad(l.regular_price * l.qty)}</span></div><p>${esc(t.servesIn(dietName(l.diet), l.serves, l.qty))}</p>${l.picks.map((g) => `<p><b>${esc(nm(g, 'label'))}${t.colon}</b> ${esc(nm(g, 'dishes').join(', '))}</p>`).join('')}</div>`).join('')}
+        ${(o.addons || []).map((a) => `<div class="line-item"><div class="t"><span>${a.qty} × ${esc(nm(a, 'name'))}, ${esc(nm(a, 'size'))}</span><span>${cad(a.price * a.qty)}</span></div></div>`).join('')}
         <table class="sums">${o.regular_amount > o.subtotal ? row(t.off(num(o.discount_pct)), `−${cad(o.regular_amount - o.subtotal)}`, 'off') : ''}${o.gst_amount ? row(t.gst(), cad(o.gst_amount)) : ''}${o.qst_amount ? row(t.qst(), cad(o.qst_amount)) : ''}${row(t.totalPaid, cad(o.total), 'tot')}</table></div>
         <div class="acts"><button type="button" class="btn" data-act="print">${t.print}</button>${o.receipt_url && /^https:/.test(o.receipt_url) ? `<a class="btn line" href="${esc(o.receipt_url)}" target="_blank" rel="noopener">${t.receipt}</a>` : ''}${wa ? `<a class="btn line" href="https://wa.me/${wa}?text=${encodeURIComponent(t.waHello(o.order_no))}" target="_blank" rel="noopener">${t.askWa}</a>` : ''}<a class="btn line" href="./">${t.newOrder}</a></div>`;
       $('done').querySelector('h1').focus();
@@ -229,10 +281,11 @@
   }
   function setLang(l) {
     lang = l; t = T[l]; try { localStorage.setItem(LANG, l); } catch (e) { /* private mode */ }
+    const u = new URL(window.location.href); if (u.searchParams.has('lang')) { u.searchParams.set('lang', l); window.history.replaceState(null, '', u); }
     drawStatic(); if (!info) return;
     Object.keys(RULES).forEach((k) => { if ($(`e-${k}`).textContent) { const x = RULES[k]($(k).value.trim()); setErr(k, x === true ? '' : x); } }); $('e-dates').textContent = '';
     drawText(); if (reopen) { reopen(); return; }
-    drawPackages(); drawBuild(); drawDates(); drawBill();
+    drawPackages(); drawBuild(); drawTopups(); drawDates(); drawBill();
   }
 
   // ---- start ----
@@ -241,16 +294,19 @@
     // one official address (e.g. www. -> without): the order kept in this browser must be there when the customer returns from Stripe
     if (API && info.page_url && new URL(info.page_url).origin !== window.location.origin) { window.location.replace(`${info.page_url}/${window.location.search}${window.location.hash}`); await new Promise(() => {}); } loadedAt = Date.now(); dish = Object.fromEntries(info.dishes.map((d) => [d.dish_id, d]));
     // drop anything saved earlier that is no longer sold
-    const good = (l) => { const p = pkg(l.package_id); return p && p.menu[l.diet] && p.menu[l.diet].every((g) => { const m = (l.picks || {})[g.key] || []; return m.length === g.choose && m.every((d) => g.dishes.includes(d) && dish[d] && dish[d].status === 'A'); }); };
+    const good = (l) => { const p = pkg(l.package_id); return p && p.menu[l.diet] && p.menu[l.diet].every((g) => { const m = (l.picks || {})[g.key]; if (!m || Array.isArray(m) === isQty(g)) return false; const n = count(g, m); return (isQty(g) ? n > 0 && n <= g.choose : n === g.choose) && ids(g, m).every((d) => g.dishes.includes(d) && dish[d] && dish[d].status === 'A'); }); };
+    Object.keys(st.addons).forEach((id) => { if (!(info.addons || []).some((a) => String(a.addon_id) === id)) delete st.addons[id]; });
     const before = st.lines.length; st.lines = st.lines.filter(good);
     if (before !== st.lines.length) { st.editing = -1; say(t.changed); }
     if (st.pkg && !pkg(st.pkg)) st.pkg = null;
     if (st.pkg) choose(st.pkg, st.picks); else { drawPackages(); drawBuild(); }
-    drawText();
+    drawText(); drawTopups();
     drawDates(); drawBill();
   }
   const actions = {
     lang: () => setLang(lang === 'fr' ? 'en' : 'fr'), add, print: () => window.print(), pay: (b) => payNow(b), tobill: () => $('bill').scrollIntoView({ block: 'end' }),
+    plus: (b) => setPieces(b, (n) => n + 1), minus: (b) => setPieces(b, (n) => n - 1), rest: (b) => setPieces(b, (n, max) => max),
+    topmore: (b) => setTopup(b, 1), topless: (b) => setTopup(b, -1), topdel: (b) => { delete st.addons[b.dataset.id]; drawTopups(); drawBill(); save(); },
     more: (b) => { const l = st.lines[b.dataset.i]; l.qty = Math.min(10, l.qty + 1); drawBill(); save(); },
     less: (b) => { const l = st.lines[b.dataset.i]; if (l.qty > 1) { l.qty -= 1; drawBill(); save(); } },
     del: (b) => { st.lines.splice(b.dataset.i, 1); if (st.editing >= 0) { st.editing = -1; if (st.pkg) syncBuild(); } drawBill(); save(); },
@@ -267,6 +323,7 @@
     if (b[i].dataset.diet) { b[i].click(); g.querySelector(`[data-diet=${st.diet}]`).focus(); } else b[i].focus();
   });
   $('courses').addEventListener('change', (ev) => {
+    if (ev.target.closest('.pcs')) { const v = ev.target.value; setPieces(ev.target, () => v); return; }
     const key = ev.target.closest('fieldset').dataset.key; const g = groups().find((x) => x.key === key); const v = ev.target.value; const m = st.picks[key] || [];
     st.picks[key] = g.choose === 1 ? [v] : ev.target.checked ? [...m, v].slice(0, g.choose) : m.filter((x) => x !== v);
     syncBuild(); save();
@@ -282,11 +339,11 @@
   $('form').addEventListener('input', (ev) => { const k = ev.target.id; if (RULES[k] && $(`e-${k}`).textContent && RULES[k](ev.target.value.trim()) === true) setErr(k, ''); });
 
   (async () => {
-    drawStatic(); $('kolam').innerHTML = kolam(); $('ticker').addEventListener('click', () => $('ticker').classList.toggle('still'));
+    drawStatic(); $('tree').innerHTML = xmasTree(); $('ticker').addEventListener('click', () => $('ticker').classList.toggle('still'));
     if (new URLSearchParams(window.location.search).get('lang') === lang) { try { localStorage.setItem(LANG, lang); } catch (e) { /* private mode */ } }
     const q = new URLSearchParams(window.location.search); let old = null;
     try { old = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { /* none */ }
-    if (old) Object.assign(st, { diet: old.diet || 'V', pkg: old.pkg, picks: old.picks || {}, lines: old.lines || [], editing: old.editing >= 0 ? old.editing : -1, sameDay: old.sameDay !== false });
+    if (old) Object.assign(st, { diet: old.diet || 'V', pkg: old.pkg, picks: old.picks || {}, lines: old.lines || [], addons: old.addons || {}, editing: old.editing >= 0 ? old.editing : -1, sameDay: old.sameDay !== false });
     try { await load(); } catch (e) { $('tiffins').innerHTML = `<p class="loading">${esc(e.message)} <button type="button" class="btn gold" onclick="location.reload()">${t.retry}</button></p>`; return; }
     if (q.get('order')) return confirmation(q.get('order'), q.get('t') || '');
     if (old && old.f) {

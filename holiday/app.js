@@ -62,6 +62,7 @@ staff("post", "/resend", ["HOL_ORDERS:E"], (req) => m.resend(req.user, req.body 
 staff("get", "/setup", ["HOL_SETUP"], (req) => m.setup(req.user.org_id));
 staff("post", "/settings", ["HOL_SETUP:E"], (req) => m.saveSettings(req.user, req.body || {}));
 staff("post", "/package", ["HOL_SETUP:E"], (req) => m.savePackage(req.user, req.body || {}));
+staff("post", "/addon", ["HOL_SETUP:E"], (req) => m.saveAddon(req.user, req.body || {}));
 staff("post", "/dish", ["HOL_SETUP:E"], (req) => m.saveDish(req.user, req.body || {}));
 app.use("/api", (req, res) => res.status(404).json({ status: 404, message: "Not found" }));
 

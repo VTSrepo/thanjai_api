@@ -25,7 +25,7 @@ nano .env          # section 4
 sudo systemctl restart TR && sleep 4 && sudo systemctl status TR --no-pager | head -5
 curl -s -o /dev/null -w "holiday: %{http_code}\n" http://localhost:4002/v1/holiday/api/info
 ```
-Expected migration line: `018_holiday: packages, dishes and settings created for 1 organisation(s)`. The curl prints `200`.
+Expected migration line: `018_holiday: packages, dishes and settings created for 1 organisation(s)` the first time, `updated to the latest version` for an update, else `OK`. The curl prints `200`.
 Rollback: `git checkout <commit noted above> && sudo systemctl restart TR`. The new tables can stay.
 
 ## 3. Upload the page to thanjaicaterers.com (second)
@@ -34,7 +34,8 @@ Rollback: `git checkout <commit noted above> && sudo systemctl restart TR`. The 
 3. On the VPS set `HOLIDAY_PAGE_URL=https://thanjaicaterers.com/Holidaypackage` in `.env` and restart `TR`. The page shows
    "No connection" until this is done, because the ordering system accepts only this website.
 4. Open https://thanjaicaterers.com/Holidaypackage/ and place a test order.
-5. Ask the website developer to add a "Holiday Packages" link in the menu of thanjaicaterers.com.
+5. After every update of the page, upload the whole folder again, right after the VPS update: page and ordering system must be the same version.
+6. Ask the website developer to add a "Holiday Packages" link in the menu of thanjaicaterers.com.
 On Linux hosting `/holidaypackage` in small letters is a different address: always share the link exactly as above.
 
 ## 4. Settings in .env (VPS)
@@ -82,8 +83,12 @@ Le menu complet se trouve dans votre courriel de confirmation. Joyeuses Fêtes!
 When approved, put `WHATSAPP_TOKEN` (permanent system-user token) and `WHATSAPP_PHONE_NUMBER_ID` in `.env` and restart `TR`.
 
 ## 7. Check with Thanjai before opening (Admin > Pickup, offer and contact)
-- Pickup address 8453 Chemin Dalton, hours 10:30 AM to 6:30 PM, no pickup on Tuesday Dec 29 (from the contact page of thanjaicaterers.com)
-- Pickup dates Dec 23 to Jan 3; Dec 25 and Jan 1 are open. Add them under "Dates with no pickup" if closed
+- Pickup address 8453 Chemin Dalton, hours 11:30 AM to 9:30 PM, dates Dec 23 to Jan 3
+- Tuesday Dec 29 is closed (their weekly closing day); Dec 25 and Jan 1 are open. Change under "Dates with no pickup"
+- **Costly dishes**: in *Dishes* press "Mark costly". Customers see "Premium". In *Packages* set "Costly dishes allowed" (Veg and Non-Veg; now 1 in the
+  three smaller packages, 2 in the three bigger ones; empty = no limit). It counts dishes, not pieces: Rasmalai is one costly dish whatever the quantity
+- **Top-ups**: names, sizes and prices in *Top-ups*. The 15% offer is not taken off top-ups
+- **Breads and desserts** are chosen by quantity up to the number included; that number is in *Packages* ("Customers choose", counted in pieces)
 - Most orders per day (0 = no limit)
 - GST 5% and QST 9.975% are added after the 15% offer
 - Refunds are made in the Stripe dashboard, then marked in the admin

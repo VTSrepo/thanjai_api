@@ -25,9 +25,9 @@ dl.facts{display:grid;grid-template-columns:minmax(110px,auto) 1fr;gap:6px 20px;
 .card{background:#fff;border:1px solid var(--line);padding:20px 22px;margin-bottom:18px}
 .admin label.tick{display:flex;gap:10px;align-items:center;font-weight:400;min-height:36px}.tick input{width:20px;height:20px;accent-color:var(--lac)}
 .ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 12px;margin-top:8px}
-.course{border:1px solid var(--line);padding:14px 16px;margin-top:14px}.course .h{display:grid;grid-template-columns:1fr 1fr 130px;gap:12px}
-.dishrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.dishrow .mark{margin-right:8px;vertical-align:-2px}
-.dishes{columns:3 320px;column-gap:28px}.dishes section{break-inside:avoid;margin-bottom:26px}
+.course{border:1px solid var(--line);padding:14px 16px;margin-top:14px}.course .h{display:grid;grid-template-columns:1fr 1fr 120px 120px;align-items:end;gap:12px}
+.dishrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.dishrow .mark{margin-right:8px;vertical-align:-2px}
+.dishes{columns:2 460px;column-gap:28px}.dishes section{break-inside:avoid;margin-bottom:26px}
 .sw{border:1.5px solid var(--green);color:var(--green);background:#fff;border-radius:4px;padding:5px 12px;font-weight:600;min-width:104px}.sw.off{border-color:var(--red);color:#fff;background:var(--red)}
 #toast{position:fixed;inset:auto auto 22px 50%;transform:translateX(-50%);border:0;margin:0;background:var(--ink);color:#fff;padding:12px 22px;border-radius:4px;z-index:50;font-weight:600}
 .empty{background:#fff;border:1px solid var(--line);padding:44px;text-align:center;color:var(--soft)}
@@ -35,3 +35,5 @@ dl.facts{display:grid;grid-template-columns:minmax(110px,auto) 1fr;gap:6px 20px;
 @media print{.tabs,.row,#status,.stats,.noprint{display:none!important}.admin{background:#fff}#view{padding:0}.tbl{border:0}.card{break-inside:avoid;border-color:#999}}
 .wa{color:var(--green)}
 .admin small.fr{display:block;color:var(--soft);font-size:14px}
+.sw.cost{border-color:#bda9af;color:var(--soft);min-width:106px}.sw.cost.yes{background:var(--gold);border-color:var(--gold);color:#35080f}
+@media(max-width:560px){.dishrow{grid-template-columns:1fr auto auto}.dishrow>span{grid-column:1/-1}.dishrow .link{justify-self:start}}
