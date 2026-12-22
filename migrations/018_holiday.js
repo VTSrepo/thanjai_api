@@ -1,0 +1,101 @@
+// Holiday Packages page (/holiday): tables + starting data. Called by run.js; safe to run again.
+const { PACKAGES, DISHES, SETTINGS, LABEL_FR } = require("../common/holiday_seed");
+
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS hol_settings (
+    org_id VARCHAR(5) NOT NULL PRIMARY KEY,
+    ordering_open VARCHAR(1) NOT NULL DEFAULT 'Y',
+    offer_name VARCHAR(60) NULL, offer_name_fr VARCHAR(60) NULL, discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0,
+    first_pickup DATE NOT NULL, last_pickup DATE NOT NULL,
+    closed_dates VARCHAR(1000) NULL,               -- YYYY-MM-DD, comma separated: no pickups
+    day_start VARCHAR(5) NOT NULL, day_end VARCHAR(5) NOT NULL, slot_minutes INT NOT NULL DEFAULT 30,
+    notice_hours INT NOT NULL DEFAULT 24,
+    max_orders_per_day INT NOT NULL DEFAULT 0,     -- 0 = no limit
+    taxable VARCHAR(1) NOT NULL DEFAULT 'Y', gst_rate DECIMAL(6,3) NOT NULL, qst_rate DECIMAL(6,3) NOT NULL,
+    pickup_address VARCHAR(300) NULL,
+    phone VARCHAR(30) NULL, whatsapp_number VARCHAR(30) NULL, contact_email VARCHAR(150) NULL, notify_email VARCHAR(300) NULL,
+    updated_by VARCHAR(100) NULL, updated_date DATETIME NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS hol_dish (
+    org_id VARCHAR(5) NOT NULL, dish_id VARCHAR(60) NOT NULL,
+    dish_name VARCHAR(100) NOT NULL, dish_name_fr VARCHAR(100) NULL, category VARCHAR(20) NOT NULL, diet VARCHAR(1) NOT NULL DEFAULT 'V',
+    status VARCHAR(1) NOT NULL DEFAULT 'A',        -- A available, S sold out
+    sort_order INT NOT NULL DEFAULT 0,
+    updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
+    PRIMARY KEY (org_id, dish_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS hol_package (
+    org_id VARCHAR(5) NOT NULL, package_id VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL,
+    price_veg DECIMAL(10,2) NOT NULL, price_nonveg DECIMAL(10,2) NOT NULL,
+    quantities VARCHAR(500) NULL, quantities_fr VARCHAR(500) NULL, included VARCHAR(300) NULL, included_fr VARCHAR(300) NULL,
+    menu LONGTEXT NOT NULL,                        -- JSON {V:[{key,label,label_fr,choose,dishes:[dish_id]}],N:[...]}
+    status VARCHAR(1) NOT NULL DEFAULT 'A', sort_order INT NOT NULL DEFAULT 0,
+    updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
+    PRIMARY KEY (org_id, package_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS hol_order (
+    order_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, org_id VARCHAR(5) NOT NULL,
+    order_no VARCHAR(20) NULL, token VARCHAR(40) NOT NULL,
+    status VARCHAR(1) NOT NULL DEFAULT 'P',        -- P awaiting payment, C confirmed, K preparing, D picked up, X cancelled, E not paid (expired)
+    pay_status VARCHAR(1) NOT NULL DEFAULT 'P',    -- P pending, S paid, R refunded
+    pay_mode VARCHAR(10) NOT NULL,                 -- live | test (Stripe test key) | mock
+    pay_ref VARCHAR(200) NULL, pay_intent VARCHAR(100) NULL, card_brand VARCHAR(20) NULL, card_last4 VARCHAR(4) NULL, receipt_url VARCHAR(500) NULL,
+    full_name VARCHAR(150) NOT NULL, phone VARCHAR(30) NOT NULL, email VARCHAR(150) NOT NULL, whatsapp_ok VARCHAR(1) NOT NULL DEFAULT 'N',
+    event_date DATE NOT NULL, event_time VARCHAR(5) NOT NULL, pickup_date DATE NOT NULL, pickup_time VARCHAR(5) NOT NULL,
+    lang VARCHAR(2) NOT NULL DEFAULT 'en',         -- language of the customer's messages: en | fr
+    requests VARCHAR(2000) NULL, staff_note VARCHAR(1000) NULL,
+    items LONGTEXT NOT NULL,                       -- JSON snapshot of packages, dishes and prices as ordered
+    regular_amount DECIMAL(10,2) NOT NULL, discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0, subtotal DECIMAL(10,2) NOT NULL,
+    gst_amount DECIMAL(10,2) NOT NULL DEFAULT 0, qst_amount DECIMAL(10,2) NOT NULL DEFAULT 0, total DECIMAL(10,2) NOT NULL,
+    mail_status VARCHAR(200) NULL, staff_mail_status VARCHAR(200) NULL, wa_status VARCHAR(200) NULL,
+    created_date DATETIME NOT NULL, paid_date DATETIME NULL, updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
+    UNIQUE KEY ux_hol_order_no (org_id, order_no), KEY ix_hol_order_date (org_id, pickup_date, status), KEY ix_hol_order_ref (pay_ref)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 AUTO_INCREMENT=1001`,
+];
+
+/** The first test version (22 Dec) had delivery and English only: bring its tables to pickup + French, keeping the data. */
+async function upgradePreview(conn) {
+  const [rows] = await conn.query("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'hol\\_%'");
+  const has = (t, c) => rows.some((r) => r.t.toLowerCase() === t && r.c.toLowerCase() === c);
+  if (!has("hol_settings", "first_delivery")) return false;
+  await conn.query(`ALTER TABLE hol_settings CHANGE first_delivery first_pickup DATE NOT NULL, CHANGE last_delivery last_pickup DATE NOT NULL,
+    ADD COLUMN offer_name_fr VARCHAR(60) NULL AFTER offer_name, ADD COLUMN pickup_address VARCHAR(300) NULL AFTER qst_rate`);
+  await conn.query("ALTER TABLE hol_dish ADD COLUMN dish_name_fr VARCHAR(100) NULL AFTER dish_name");
+  await conn.query(`ALTER TABLE hol_package ADD COLUMN name_fr VARCHAR(100) NULL AFTER name, ADD COLUMN quantities_fr VARCHAR(500) NULL AFTER quantities, ADD COLUMN included_fr VARCHAR(300) NULL AFTER included`);
+  await conn.query(`ALTER TABLE hol_order CHANGE delivery_date pickup_date DATE NOT NULL, CHANGE delivery_time pickup_time VARCHAR(5) NOT NULL, ADD COLUMN lang VARCHAR(2) NOT NULL DEFAULT 'en',
+    MODIFY address VARCHAR(300) NULL, MODIFY city VARCHAR(100) NULL, MODIFY postal_code VARCHAR(10) NULL`);
+  const S = SETTINGS;
+  await conn.query("UPDATE hol_settings SET offer_name_fr = ?, pickup_address = ?, phone = ?, contact_email = ?, day_start = ?, day_end = ?, closed_dates = IF(IFNULL(closed_dates, '') = '', ?, closed_dates)",
+    [S.offer_name_fr, S.pickup_address, S.phone, S.contact_email, S.day_start, S.day_end, S.closed_dates]);
+  for (const d of DISHES) await conn.query("UPDATE hol_dish SET dish_name_fr = ? WHERE dish_id = ?", [d.dish_name_fr, d.dish_id]);
+  for (const p of PACKAGES) await conn.query("UPDATE hol_package SET name_fr = ?, quantities_fr = ?, included_fr = ? WHERE package_id = ?", [p.name_fr, p.quantities_fr, p.included_fr, p.package_id]);
+  const [packs] = await conn.query("SELECT org_id, package_id, menu FROM hol_package");
+  for (const p of packs) {
+    const menu = JSON.parse(p.menu);
+    [...menu.V, ...menu.N].forEach((g) => { g.label_fr = g.label_fr || LABEL_FR[g.label] || g.label; });
+    const rice = menu.V.find((g) => g.key === "rice");
+    if (p.package_id === "FAMILY" && rice && !rice.dishes.includes("vegetable-biryani")) rice.dishes.unshift("vegetable-biryani");
+    await conn.query("UPDATE hol_package SET menu = ? WHERE org_id = ? AND package_id = ?", [JSON.stringify(menu), p.org_id, p.package_id]);
+  }
+  return true;
+}
+
+module.exports = async function holiday(conn, orgs) {
+  const upgraded = await upgradePreview(conn);
+  for (const t of TABLES) await conn.query(t);
+  let seeded = 0;
+  for (const { org_id } of orgs) {
+    // settings row = marker: starting data is loaded once, so packages or dishes deleted later never come back
+    const [s] = await conn.query("INSERT IGNORE INTO hol_settings SET ?", [{ org_id, ...SETTINGS, updated_by: "migration", updated_date: new Date() }]);
+    if (!s.affectedRows) continue;
+    for (const d of DISHES) await conn.query("INSERT IGNORE INTO hol_dish SET ?", [{ org_id, ...d }]);
+    for (const p of PACKAGES) await conn.query("INSERT IGNORE INTO hol_package SET ?", [{ org_id, ...p, menu: JSON.stringify(p.menu) }]);
+    for (const code of ["HOL_ORDERS", "HOL_SETUP"]) {
+      await conn.query(`INSERT IGNORE INTO role_screen (org_id, role_id, screen_code, can_edit)
+                        SELECT org_id, role_id, ?, 'Y' FROM role_master WHERE org_id = ? AND role_id = 'OPS'`, [code, org_id]);
+    }
+    seeded++;
+  }
+  console.log(`018_holiday: ${seeded ? `packages, dishes and settings created for ${seeded} organisation(s)` : upgraded ? "updated to pickup + French" : "OK"}`);
+};

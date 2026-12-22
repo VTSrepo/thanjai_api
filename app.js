@@ -40,6 +40,10 @@ let tanjoApp = null;
 try { tanjoApp = require("./tanjofoods/api/app"); } catch (e) { console.error("Tanjo Foods shop not loaded:", e.message); }
 // Tanjo's Stripe webhook also needs the raw body -> /v1/tanjo/api/payments/stripe/webhook
 if (tanjoApp) app.post("/tanjo/api/payments/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), tanjoApp.stripeWebhook);
+// Holiday Packages (/v1/holiday). Loaded defensively like Tanjo; its Stripe webhook also needs the raw body.
+let holidayApp = null;
+try { holidayApp = require("./holiday/app"); } catch (e) { console.error("Holiday packages not loaded:", e.message); }
+if (holidayApp) app.post("/holiday/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), holidayApp.webhook);
 app.use(bodyParser.json({ limit: "10mb" }));
 app.use(bodyParser.urlencoded({ extended: false }));
 
@@ -60,6 +64,9 @@ if (tanjoApp) app.use("/tanjo", tanjoApp);
 
 const { A, O, B, K, X } = { A: ROLES.ADMIN, O: ROLES.OPS, B: ROLES.BRANCH, K: ROLES.KITCHEN, X: ROLES.EXTERNAL };
 const ALL = null; // any logged-in user
+
+// ---- Holiday Packages -> /v1/holiday (site, admin at /v1/holiday/admin, API) ----
+if (holidayApp) app.use("/holiday", holidayApp);
 
 const sendJson = (res, result) => {
   const code = result && Number.isInteger(result.status) ? result.status : 200;

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Holiday admin, Thanjai Caterers</title><link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css"><link rel="stylesheet" href="assets/admin.css"></head>
+<body class="admin">
+<header class="top"><span class="brand">Thanjai holiday admin</span><span id="who"></span></header>
+<main id="login" hidden><form id="loginForm"><h1>Sign in</h1><p class="hint">Use your Thanjai staff app login.</p>
+  <label>User ID<input id="uid" autocomplete="username" required></label><label>Password<input id="pwd" type="password" autocomplete="current-password" required></label>
+  <p class="err" id="loginErr" role="alert"></p><button class="btn">Sign in</button></form></main>
+<div id="app" hidden><nav class="tabs" id="tabs" aria-label="Admin sections"></nav><div id="status"></div><main id="view"></main></div>
+<dialog id="dlg"></dialog><div id="toast" popover="manual" role="status" aria-live="polite"></div>
+<script src="assets/admin.js"></script></body></html>

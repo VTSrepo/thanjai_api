@@ -880,6 +880,9 @@ const MIGRATIONS = [
     kit += r.affectedRows;
   }
   console.log(`016_meal_promos: ${kit ? "meals kitchen list given to the Kitchen and Operations roles" : "OK"}`);
+
+  // 018: Holiday Packages page (/holiday) - own tables, nothing existing is changed
+  await require("./018_holiday")(conn, orgs);
   await conn.end();
 })().catch((e) => {
   console.error("Migration failed:", e.message);

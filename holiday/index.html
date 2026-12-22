@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="alternate" hreflang="en-CA" href="./?lang=en"><link rel="alternate" hreflang="fr-CA" href="./?lang=fr">
+<title>Thanjai Holiday Packages: South Indian party food for Christmas and New Year</title>
+<meta name="description" content="Six South Indian holiday party packages for 2 to 25 people, vegetarian or non-vegetarian. Choose your dishes, pick a pickup time and pay online. Forfaits des Fêtes du sud de l’Inde, pour 2 à 25 personnes.">
+<meta name="holiday-api" content=""><!-- address of the ordering system; empty = same address as this page -->
+<meta name="theme-color" content="#5f0c1f">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/rozha.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<a class="skip" href="#packages" data-t="skip"></a>
+<div id="notice" class="notice" hidden></div>
+<header class="top">
+  <a class="brand" href="./"><img src="assets/logo.svg" alt="Thanjai Caterers" width="164" height="78"></a>
+  <nav aria-label="Main"><a href="#packages" data-t="packages"></a><a href="#details" data-t="pickup"></a><a href="#contact" data-t="contact"></a></nav>
+  <button type="button" class="lang" id="lang" data-act="lang"></button>
+  <a class="cart" href="#order" id="cartLink"><b data-t="yourOrder"></b> <span id="cartCount">0</span></a>
+</header>
+<main id="shop">
+  <section class="hero">
+    <div class="hero-text">
+      <h1><img src="assets/logo.svg" alt="" width="164" height="78"><span>Thanjai Caterers</span></h1>
+      <p class="tagline" data-t="tagline"></p>
+      <p data-t="intro"></p>
+      <a class="btn gold" href="#packages" data-t="cta"></a>
+      <p class="offer" id="offer" hidden></p>
+    </div>
+    <div class="hero-art" id="kolam" aria-hidden="true"></div>
+  </section>
+
+  <section class="scroll-band" aria-labelledby="scrollTitle">
+    <div class="parchment"><h2 id="scrollTitle" data-t="scrollTitle"></h2><div class="ticker" id="ticker"></div></div>
+  </section>
+
+  <section class="shelf" id="packages" aria-labelledby="h-pack">
+    <div class="shelf-head">
+      <h2 id="h-pack" data-t="howMany"></h2>
+      <div class="diet" role="radiogroup" data-tl="dietLabel">
+        <button type="button" role="radio" data-diet="V"><i class="mark veg"></i><span data-t="V"></span></button>
+        <button type="button" role="radio" data-diet="N"><i class="mark non"></i><span data-t="N"></span></button>
+      </div>
+    </div>
+    <div class="tiffins" id="tiffins" role="radiogroup" data-tl="packages"><p class="loading" data-t="loading"></p></div>
+  </section>
+
+  <section class="build" id="dishes" hidden aria-labelledby="h-build">
+    <div class="build-main">
+      <h2 id="h-build" tabindex="-1"></h2>
+      <p id="buildIntro" class="lead"></p>
+      <div id="courses"></div>
+    </div>
+    <aside class="menu-card" data-tl="yourMenu"><div id="menuCard"></div></aside>
+  </section>
+
+  <section class="checkout" id="order" aria-labelledby="h-order">
+    <form id="form" novalidate>
+      <div class="block" id="details">
+        <h2 id="h-order" data-t="partyPickup"></h2>
+        <p class="hint strong" id="noticeRule"></p>
+        <div class="grid">
+          <label><span data-t="partyDate"></span><select id="event_date" required></select></label>
+          <label><span data-t="partyTime"></span><select id="event_time" required></select></label>
+          <label><span data-t="pickupDate"></span><select id="pickup_date" required></select></label>
+          <label><span data-t="pickupTime"></span><select id="pickup_time" required></select></label>
+        </div>
+        <p class="err" id="e-dates" role="alert"></p>
+        <p class="place" id="place"></p>
+      </div>
+      <div class="block">
+        <h2 data-t="yourDetails"></h2>
+        <div class="grid">
+          <label class="wide"><span data-t="fullName"></span><input id="full_name" autocomplete="name" maxlength="150" required><span class="err" id="e-full_name"></span></label>
+          <label><span data-t="phone"></span><input id="phone" type="tel" autocomplete="tel" maxlength="30" required><span class="err" id="e-phone"></span></label>
+          <label><span data-t="email"></span><input id="email" type="email" autocomplete="email" maxlength="150" required><span class="err" id="e-email"></span></label>
+        </div>
+        <label class="check"><input type="checkbox" id="whatsapp_ok"><span data-t="waCheck"></span></label>
+        <label><span data-t="requests"></span><textarea id="requests" rows="4" maxlength="2000" data-tp="requestsHint"></textarea></label>
+      </div>
+    </form>
+    <aside class="bill" aria-labelledby="h-bill"><h2 id="h-bill" data-t="yourOrder"></h2><div id="bill"></div></aside>
+  </section>
+</main>
+<main id="done" hidden></main>
+<footer id="contact">
+  <p class="brand">Thanjai Caterers</p>
+  <p id="contactText"></p>
+  <p class="small" data-t="foot"></p>
+</footer>
+<div class="bar" id="bar" hidden><div id="barText"></div><button type="button" class="btn gold" id="barBtn"></button></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<script src="assets/i18n.js"></script>
+<script src="assets/art.js"></script>
+<script src="assets/site.js"></script>
+</body>
+</html>
