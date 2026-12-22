@@ -14,6 +14,7 @@ const TABLES = [
     taxable VARCHAR(1) NOT NULL DEFAULT 'Y', gst_rate DECIMAL(6,3) NOT NULL, qst_rate DECIMAL(6,3) NOT NULL,
     pickup_address VARCHAR(300) NULL,
     phone VARCHAR(30) NULL, whatsapp_number VARCHAR(30) NULL, contact_email VARCHAR(150) NULL, notify_email VARCHAR(300) NULL,
+    menu_version INT NOT NULL DEFAULT 2,           -- 2 = revised menu of Dec 23, see upgradeMenu
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS hol_dish (
@@ -28,10 +29,11 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS hol_package (
     org_id VARCHAR(5) NOT NULL, package_id VARCHAR(20) NOT NULL,
     name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL,
-    price_veg DECIMAL(10,2) NOT NULL, price_nonveg DECIMAL(10,2) NOT NULL,
+    price_veg DECIMAL(10,2) NOT NULL, price_nonveg DECIMAL(10,2) NOT NULL, -- regular prices
+    offer_veg DECIMAL(10,2) NULL, offer_nonveg DECIMAL(10,2) NULL, -- holiday prices; NULL = regular price less hol_settings.discount_pct
     quantities VARCHAR(500) NULL, quantities_fr VARCHAR(500) NULL, included VARCHAR(300) NULL, included_fr VARCHAR(300) NULL,
     max_costly_veg INT NULL, max_costly_nonveg INT NULL, -- costly dishes a customer may choose; NULL = no limit
-    menu LONGTEXT NOT NULL,                        -- JSON {V:[{key,label,label_fr,choose,mode,dishes:[dish_id]}],N:[...]}; mode qty = choose pieces, mixed freely
+    menu LONGTEXT NOT NULL,                        -- JSON {V:[{key,label,label_fr,choose,mode,dishes:[dish_id]}],N:[...]}; mode qty = pieces, box = containers
     status VARCHAR(1) NOT NULL DEFAULT 'A', sort_order INT NOT NULL DEFAULT 0,
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
     PRIMARY KEY (org_id, package_id)
@@ -123,11 +125,40 @@ async function upgradeOptions(conn) {
   return true;
 }
 
+/** Third release: revised menu, prices and top-ups of Dec 23. Runs once. What is no longer sold is hidden, not deleted. */
+async function upgradeMenu(conn, orgs, hadAddons) {
+  const [cols] = await conn.query("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('hol_settings', 'hol_package')");
+  const has = (c) => cols.some((x) => x.c.toLowerCase() === c);
+  if (has("menu_version")) return false;
+  if (!has("offer_veg")) await conn.query("ALTER TABLE hol_package ADD COLUMN offer_veg DECIMAL(10,2) NULL AFTER price_nonveg, ADD COLUMN offer_nonveg DECIMAL(10,2) NULL AFTER offer_veg");
+  for (const { org_id } of orgs) {
+    const [[{ n }]] = await conn.query("SELECT COUNT(*) AS n FROM hol_settings WHERE org_id = ?", [org_id]);
+    if (!Number(n)) continue; // not set up yet: gets the starting data below
+    const who = { updated_by: "migration", updated_date: new Date() };
+    for (const d of DISHES) await conn.query("INSERT INTO hol_dish SET ? ON DUPLICATE KEY UPDATE sort_order = ?", [{ org_id, ...d }, d.sort_order]);
+    await conn.query("UPDATE hol_package SET status = 'I' WHERE org_id = ? AND package_id NOT IN (?)", [org_id, PACKAGES.map((p) => p.package_id)]);
+    for (const p of PACKAGES) { const v = { ...p, menu: JSON.stringify(p.menu), status: "A", ...who }; await conn.query("INSERT INTO hol_package SET ? ON DUPLICATE KEY UPDATE ?", [{ org_id, ...v }, v]); }
+    if (hadAddons) {
+      const [old] = await conn.query("SELECT addon_id, addon_name FROM hol_addon WHERE org_id = ? ORDER BY addon_id", [org_id]);
+      await conn.query("UPDATE hol_addon SET status = 'I', sort_order = 900 + addon_id WHERE org_id = ?", [org_id]);
+      for (const a of ADDONS) {
+        const same = old.find((x) => x.addon_name === a.addon_name); const v = { ...a, status: "A", ...who };
+        if (same) await conn.query("UPDATE hol_addon SET ? WHERE addon_id = ?", [v, same.addon_id]); else await conn.query("INSERT INTO hol_addon SET ?", [{ org_id, ...v }]);
+      }
+    }
+    await conn.query("UPDATE hol_settings SET offer_name = ?, offer_name_fr = ?, discount_pct = ? WHERE org_id = ?", [SETTINGS.offer_name, SETTINGS.offer_name_fr, SETTINGS.discount_pct, org_id]);
+  }
+  // last on purpose: this column marks the upgrade as done
+  await conn.query("ALTER TABLE hol_settings ADD COLUMN menu_version INT NOT NULL DEFAULT 2");
+  return true;
+}
+
 module.exports = async function holiday(conn, orgs) {
   let upgraded = await upgradePreview(conn);
   upgraded = (await upgradeOptions(conn)) || upgraded;
   const [[{ hadAddons }]] = await conn.query("SELECT COUNT(*) AS hadAddons FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hol_addon'");
   for (const t of TABLES) await conn.query(t);
+  upgraded = (await upgradeMenu(conn, orgs, Number(hadAddons))) || upgraded;
   let seeded = 0;
   for (const { org_id } of orgs) {
     if (!Number(hadAddons)) for (const a of ADDONS) await conn.query("INSERT INTO hol_addon SET ?", [{ org_id, ...a }]);

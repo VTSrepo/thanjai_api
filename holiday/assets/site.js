@@ -38,24 +38,27 @@
   const say = (x) => { $('live').textContent = x; };
   const pkg = (id) => info.packages.find((p) => p.package_id === id);
   const regular = (p, d) => (d === 'V' ? p.price_veg : p.price_nonveg);
-  const offer = (n) => cents(n * (1 - S.discount_pct / 100));
-  const priceHtml = (p, d) => `${S.discount_pct ? `<s><span class="sr">${t.regular} </span>${cad(regular(p, d))}</s>` : ''}${cad(offer(regular(p, d)))}`;
+  const own = (p, d) => (d === 'V' ? p.offer_veg : p.offer_nonveg); // the package's holiday price, null = general discount
+  const offer = (p, d) => (own(p, d) !== null ? own(p, d) : cents(regular(p, d) * (1 - S.discount_pct / 100)));
+  const priceHtml = (p, d) => `${offer(p, d) < regular(p, d) ? `<s><span class="sr">${t.regular} </span>${cad(regular(p, d))}</s>` : ''}${cad(offer(p, d))}`;
   const groups = () => pkg(st.pkg).menu[st.diet];
-  // a course is chosen by dish (list of ids) or, for mode qty, by pieces ({ id: pieces })
-  const isQty = (g) => g.mode === 'qty';
+  // a course is chosen by dish (list of ids) or by number ({ id: n }): qty = pieces up to the number included, box = containers, all to be chosen
+  const isBox = (g) => g.mode === 'box'; const isQty = (g) => g.mode === 'qty' || isBox(g);
   const count = (g, m) => (isQty(g) ? Object.values(m || {}).reduce((x, n) => x + n, 0) : (m || []).length);
   const ids = (g, m) => (isQty(g) ? Object.keys(m || {}).filter((d) => m[d] > 0) : m || []);
-  const names = (g, m) => ids(g, m).map((d) => `${isQty(g) ? `${m[d]} × ` : ''}${nm(dish[d], 'dish_name')}`);
-  const done = (g, m) => (isQty(g) ? count(g, m) > 0 : count(g, m) >= g.choose);
+  const names = (g, m) => ids(g, m).map((d) => `${isQty(g) && !(isBox(g) && m[d] === 1) ? `${m[d]} × ` : ''}${nm(dish[d], 'dish_name')}`);
+  const done = (g, m) => (isQty(g) && !isBox(g) ? count(g, m) > 0 : count(g, m) >= g.choose);
   const missing = () => groups().filter((g) => !done(g, st.picks[g.key]));
   const cap = () => { const p = pkg(st.pkg); return st.diet === 'V' ? p.max_costly_veg : p.max_costly_nonveg; };
   const costly = (d) => dish[d] && dish[d].costly === 'Y';
-  const costlyCount = () => groups().reduce((x, g) => x + ids(g, st.picks[g.key]).filter(costly).length, 0);
+  const weight = (g, m, d) => (isBox(g) ? m[d] : 1); // two containers of a premium curry count twice, ten pieces of a premium dessert once
+  const costlyCount = () => groups().reduce((x, g) => x + ids(g, st.picks[g.key]).filter(costly).reduce((y, d) => y + weight(g, st.picks[g.key], d), 0), 0);
   const capped = () => cap() !== null && cap() !== undefined && groups().some((g) => g.dishes.some(costly));
 
   // ---- packages ----
   function drawPackages() {
     document.querySelectorAll('[data-diet]').forEach((b) => { const on = b.dataset.diet === st.diet; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+    $('tiffins').style.setProperty('--n', info.packages.length);
     $('tiffins').innerHTML = info.packages.map((p, i) => { const on = p.package_id === st.pkg; return `<button type="button" class="tif" role="radio" aria-checked="${on}" data-pkg="${esc(p.package_id)}">
       <span class="pic" aria-hidden="true">${tiffin(Math.min(7, 2 + i))}</span><span class="plank"></span>
       <span class="txt"><b>${esc(nm(p, 'name'))}</b><span>${esc(t.serves(p.serves))}</span><span class="price">${priceHtml(p, st.diet)}</span></span><span class="pick">${on ? t.chosen : t.choose}</span></button>`; }).join('') || `<p class="loading">${t.noPacks}</p>`;
@@ -69,7 +72,7 @@
       st.picks[g.key] = can.length === g.choose ? can : (Array.isArray(old) ? old : []).filter((d) => can.includes(d)).slice(0, g.choose);
     });
     // another package can have a lower premium limit
-    if (capped()) { let extra = costlyCount() - cap(); groups().slice().reverse().forEach((g) => ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { if (isQty(g)) delete st.picks[g.key][d]; else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); extra -= 1; } })); }
+    if (capped()) { let extra = costlyCount() - cap(); groups().slice().reverse().forEach((g) => ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { extra -= weight(g, st.picks[g.key], d); if (isQty(g)) delete st.picks[g.key][d]; else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); } })); }
     drawPackages(); drawBuild(); save();
     if (scroll) { $('dishes').scrollIntoView(); $('h-build').focus({ preventScroll: true }); }
   }
@@ -95,11 +98,11 @@
     groups().forEach((g) => {
       const m = st.picks[g.key]; const n = count(g, m); const full = n >= g.choose; const box = $(`c-${g.key}`);
       const c = box.querySelector('.count'); c.classList.toggle('full', full);
-      c.textContent = isQty(g) ? (n ? t.ofPieces(n, g.choose) : t.pieces(g.choose)) : full ? t.allChosen(g.choose) : n ? t.toGo(g.choose, g.choose - n) : t.chooseN(g.choose);
+      c.textContent = isQty(g) && !isBox(g) ? (n ? t.ofPieces(n, g.choose) : t.pieces(g.choose)) : full ? t.allChosen(g.choose) : n ? t.toGo(g.choose, g.choose - n) : t.chooseN(g.choose);
       if (isQty(g)) {
-        box.querySelectorAll('.pcs').forEach((r) => { const d = r.dataset.d; const q = (m && m[d]) || 0; const stop = dish[d].status !== 'A' || full || (atCap && costly(d) && !q);
+        box.querySelectorAll('.pcs').forEach((r) => { const d = r.dataset.d; const q = (m && m[d]) || 0; const stop = dish[d].status !== 'A' || full || (atCap && costly(d) && (isBox(g) || !q));
           const inp = r.querySelector('input'); if (document.activeElement !== inp || Number(inp.value) !== q) inp.value = q; inp.disabled = dish[d].status !== 'A' || (!q && stop);
-          r.classList.toggle('on', q > 0); r.querySelector('[data-act=minus]').disabled = !q; r.querySelector('[data-act=plus]').disabled = stop; r.querySelector('.rest').hidden = stop || g.choose - n < 2; });
+          r.classList.toggle('on', q > 0); r.querySelector('[data-act=minus]').disabled = !q; r.querySelector('[data-act=plus]').disabled = stop; r.querySelector('.rest').hidden = stop || isBox(g) || g.choose - n < 2; });
         return;
       }
       const swap = g.choose === 1 && m && m.some(costly); // changing one premium dish for another keeps the number the same
@@ -107,15 +110,15 @@
     });
     const p = pkg(st.pkg);
     $('menuCard').innerHTML = `<h3>${esc(nm(p, 'name'))}</h3><p>${esc(t.servesIn(dietName(st.diet), p.serves))}</p><dl>${groups().map((g) => { const m = st.picks[g.key]; const left = g.choose - count(g, m);
-      return `<div><dt>${esc(nm(g, 'label'))}</dt>${names(g, m).map((x) => `<dd>${esc(x)}</dd>`).join('')}${left ? `<dd class="todo">${isQty(g) && count(g, m) ? t.morePieces(left) : t.still(left)}</dd>` : ''}</div>`; }).join('')}</dl>
+      return `<div><dt>${esc(nm(g, 'label'))}</dt>${names(g, m).map((x) => `<dd>${esc(x)}</dd>`).join('')}${left ? `<dd class="todo">${isQty(g) && !isBox(g) && count(g, m) ? t.morePieces(left) : t.still(left)}</dd>` : ''}</div>`; }).join('')}</dl>
       <p class="sum">${priceHtml(p, st.diet)}</p><button type="button" class="btn" data-act="add">${st.editing >= 0 ? t.update : t.add}</button><p class="err" id="e-build" role="alert"></p>`;
     drawBar();
   }
   /** Sets the pieces of one dish, never above what is still included */
   function setPieces(el, change) {
     const row = el.closest('.pcs'); const key = row.closest('fieldset').dataset.key; const d = row.dataset.d; const g = groups().find((x) => x.key === key); const m = st.picks[key];
-    const others = count(g, m) - (m[d] || 0); const want = change((m[d] || 0), g.choose - others);
-    const n = Math.max(0, Math.min(g.choose - others, Math.floor(Number(want)) || 0));
+    const others = count(g, m) - (m[d] || 0); const room = isBox(g) && capped() && costly(d) ? cap() - costlyCount() + (m[d] || 0) : Infinity; const want = change((m[d] || 0), g.choose - others);
+    const n = Math.max(0, Math.min(g.choose - others, room, Math.floor(Number(want)) || 0));
     if (n) m[d] = n; else delete m[d];
     syncBuild(); save();
   }
@@ -153,7 +156,7 @@
   function price() {
     const extra = topups().reduce((x, a) => x + a.price * a.qty, 0);
     const reg = cents(st.lines.reduce((x, l) => x + regular(pkg(l.package_id), l.diet) * l.qty, 0) + extra);
-    const sub = cents(st.lines.reduce((x, l) => x + offer(regular(pkg(l.package_id), l.diet)) * l.qty, 0) + extra);
+    const sub = cents(st.lines.reduce((x, l) => x + offer(pkg(l.package_id), l.diet) * l.qty, 0) + extra);
     const tax = (x) => (S.taxable === 'Y' ? cents(sub * x / 100) : 0);
     const gst = tax(S.gst_rate); const qst = tax(S.qst_rate);
     return { reg, sub, gst, qst, total: cents(sub + gst + qst) };
@@ -168,7 +171,7 @@
       <div class="acts"><div class="qty"><button type="button" data-act="less" data-i="${i}" aria-label="${t.less}: ${esc(nm(k, 'name'))}">−</button><span>${l.qty}</span><button type="button" data-act="more" data-i="${i}" aria-label="${t.more}: ${esc(nm(k, 'name'))}">+</button></div>
       <button type="button" class="link" data-act="edit" data-i="${i}">${t.change}</button><button type="button" class="link" data-act="del" data-i="${i}">${t.remove}</button></div></div>`; }).join('')
       + topups().map((a) => `<div class="line-item"><div class="t"><span>${a.qty} × ${esc(nm(a, 'addon_name'))}</span><span>${cad(a.price * a.qty)}</span></div><p>${esc(nm(a, 'size'))}</p><div class="acts"><button type="button" class="link" data-act="topdel" data-id="${a.addon_id}">${t.remove}</button></div></div>`).join('')
-      + `<table class="sums">${p.reg > p.sub ? row(t.off(num(S.discount_pct)), `−${cad(p.reg - p.sub)}`, 'off') : ''}${p.gst ? row(t.gst(num(S.gst_rate)), cad(p.gst)) : ''}${p.qst ? row(t.qst(num(S.qst_rate)), cad(p.qst)) : ''}${row(t.total, cad(p.total), 'tot')}</table>
+      + `<table class="sums">${p.reg > p.sub ? row(t.off(st.lines.some((l) => own(pkg(l.package_id), l.diet) !== null) ? 0 : num(S.discount_pct)), `−${cad(p.reg - p.sub)}`, 'off') : ''}${p.gst ? row(t.gst(num(S.gst_rate)), cad(p.gst)) : ''}${p.qst ? row(t.qst(num(S.qst_rate)), cad(p.qst)) : ''}${row(t.total, cad(p.total), 'tot')}</table>
       <a class="link" href="#packages">${t.another}</a><p class="err" id="e-pay" role="alert">${esc(error || '')}</p>
       <button type="button" class="btn" data-act="pay"${off ? ' disabled' : ''}>${t.pay(cad(p.total))}</button>
       <p class="small">${off ? `${t.payOff}${S.phone ? t.callOrder(esc(S.phone)) : ''}` : t.secure}</p>`;
@@ -179,7 +182,7 @@
     if (bar.hidden) return;
     if (st.pkg) {
       const need = groups().length; const have = need - missing().length;
-      $('barText').innerHTML = `<b>${cad(offer(regular(pkg(st.pkg), st.diet)))}</b>${t.of(have, need)}`;
+      $('barText').innerHTML = `<b>${cad(offer(pkg(st.pkg), st.diet))}</b>${t.of(have, need)}`;
       $('barBtn').textContent = have < need ? t.next : st.editing >= 0 ? t.update : t.add; $('barBtn').dataset.act = 'add';
     } else { $('barText').innerHTML = `<b>${cad(price().total)}</b>${t.withTax}`; $('barBtn').textContent = t.goPay; $('barBtn').dataset.act = 'tobill'; }
   }
@@ -256,7 +259,7 @@
         <div class="slip"><dl class="facts">${f(t.orderNo, esc(o.order_no))}${f(t.pickup, `${day(o.pickup_date)}, ${clock(o.pickup_time)}`)}${f(t.where, esc(S.pickup_address))}${f(t.party, `${day(o.event_date)}, ${clock(o.event_time)}`)}${f(t.reqShort, esc(o.requests))}${f(t.payment, o.pay_mode === 'mock' ? t.testPaid : t.paid(esc(o.card_brand), esc(o.card_last4)))}</dl>
         ${o.items.map((l) => `<div class="line-item"><div class="t"><span>${l.qty > 1 ? `${l.qty} × ` : ''}${esc(nm(l, 'name'))}</span><span>${cad(l.regular_price * l.qty)}</span></div><p>${esc(t.servesIn(dietName(l.diet), l.serves, l.qty))}</p>${l.picks.map((g) => `<p><b>${esc(nm(g, 'label'))}${t.colon}</b> ${esc(nm(g, 'dishes').join(', '))}</p>`).join('')}</div>`).join('')}
         ${(o.addons || []).map((a) => `<div class="line-item"><div class="t"><span>${a.qty} × ${esc(nm(a, 'name'))}, ${esc(nm(a, 'size'))}</span><span>${cad(a.price * a.qty)}</span></div></div>`).join('')}
-        <table class="sums">${o.regular_amount > o.subtotal ? row(t.off(num(o.discount_pct)), `−${cad(o.regular_amount - o.subtotal)}`, 'off') : ''}${o.gst_amount ? row(t.gst(), cad(o.gst_amount)) : ''}${o.qst_amount ? row(t.qst(), cad(o.qst_amount)) : ''}${row(t.totalPaid, cad(o.total), 'tot')}</table></div>
+        <table class="sums">${o.regular_amount > o.subtotal ? row(t.off(o.discount_pct ? num(o.discount_pct) : 0), `−${cad(o.regular_amount - o.subtotal)}`, 'off') : ''}${o.gst_amount ? row(t.gst(), cad(o.gst_amount)) : ''}${o.qst_amount ? row(t.qst(), cad(o.qst_amount)) : ''}${row(t.totalPaid, cad(o.total), 'tot')}</table></div>
         <div class="acts"><button type="button" class="btn" data-act="print">${t.print}</button>${o.receipt_url && /^https:/.test(o.receipt_url) ? `<a class="btn line" href="${esc(o.receipt_url)}" target="_blank" rel="noopener">${t.receipt}</a>` : ''}${wa ? `<a class="btn line" href="https://wa.me/${wa}?text=${encodeURIComponent(t.waHello(o.order_no))}" target="_blank" rel="noopener">${t.askWa}</a>` : ''}<a class="btn line" href="./">${t.newOrder}</a></div>`;
       $('done').querySelector('h1').focus();
     } catch (e) { $('done').innerHTML = `<h1 style="font-size:40px">${t.noOrder}</h1><p class="lead">${esc(e.message)}</p><p style="margin-top:24px"><button type="button" class="btn" onclick="location.reload()">${t.retry}</button></p>`; }
@@ -271,8 +274,8 @@
     const run = t.occasions.map((o) => `<span>${esc(o)}</span>`).join(''); $('ticker').innerHTML = `<p>${run}</p><p aria-hidden="true">${run}</p>`;
   }
   function drawText() {
-    if (S.discount_pct) $('offer').textContent = t.offer(nm(S, 'offer_name') || t.packages, num(S.discount_pct));
-    $('offer').hidden = !S.discount_pct;
+    const special = info.packages.some((p) => own(p, 'V') !== null || own(p, 'N') !== null);
+    $('offer').textContent = t.offer(nm(S, 'offer_name') || t.packages, special ? 0 : num(S.discount_pct)); $('offer').hidden = !special && !S.discount_pct;
     const tel = S.phone && `<a href="tel:${esc(S.phone.replace(/[^\d+]/g, ''))}">${esc(S.phone)}</a>`; const mail = S.contact_email && `<a href="mailto:${esc(S.contact_email)}">${esc(S.contact_email)}</a>`;
     $('contactText').innerHTML = [tel && t.call(tel), mail && t.write(mail)].filter(Boolean).join(t.or);
     $('place').innerHTML = `${S.pickup_address ? `${t.place(esc(S.pickup_address))} ` : ''}${t.delivery([tel, mail].filter(Boolean).join(t.or))}`;
@@ -294,7 +297,7 @@
     // one official address (e.g. www. -> without): the order kept in this browser must be there when the customer returns from Stripe
     if (API && info.page_url && new URL(info.page_url).origin !== window.location.origin) { window.location.replace(`${info.page_url}/${window.location.search}${window.location.hash}`); await new Promise(() => {}); } loadedAt = Date.now(); dish = Object.fromEntries(info.dishes.map((d) => [d.dish_id, d]));
     // drop anything saved earlier that is no longer sold
-    const good = (l) => { const p = pkg(l.package_id); return p && p.menu[l.diet] && p.menu[l.diet].every((g) => { const m = (l.picks || {})[g.key]; if (!m || Array.isArray(m) === isQty(g)) return false; const n = count(g, m); return (isQty(g) ? n > 0 && n <= g.choose : n === g.choose) && ids(g, m).every((d) => g.dishes.includes(d) && dish[d] && dish[d].status === 'A'); }); };
+    const good = (l) => { const p = pkg(l.package_id); return p && p.menu[l.diet] && p.menu[l.diet].every((g) => { const m = (l.picks || {})[g.key]; if (!m || Array.isArray(m) === isQty(g)) return false; const n = count(g, m); return (isQty(g) && !isBox(g) ? n > 0 && n <= g.choose : n === g.choose) && ids(g, m).every((d) => g.dishes.includes(d) && dish[d] && dish[d].status === 'A'); }); };
     Object.keys(st.addons).forEach((id) => { if (!(info.addons || []).some((a) => String(a.addon_id) === id)) delete st.addons[id]; });
     const before = st.lines.length; st.lines = st.lines.filter(good);
     if (before !== st.lines.length) { st.editing = -1; say(t.changed); }
