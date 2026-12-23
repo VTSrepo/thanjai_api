@@ -52,8 +52,9 @@
   const cap = () => { const p = pkg(st.pkg); return st.diet === 'V' ? p.max_costly_veg : p.max_costly_nonveg; };
   const costly = (d) => dish[d] && dish[d].costly === 'Y';
   const weight = (g, m, d) => (isBox(g) ? m[d] : 1); // two containers of a premium curry count twice, ten pieces of a premium dessert once
-  const costlyCount = () => groups().reduce((x, g) => x + ids(g, st.picks[g.key]).filter(costly).reduce((y, d) => y + weight(g, st.picks[g.key], d), 0), 0);
-  const capped = () => cap() !== null && cap() !== undefined && groups().some((g) => g.dishes.some(costly));
+  const costlyCount = (g) => ids(g, st.picks[g.key]).filter(costly).reduce((y, d) => y + weight(g, st.picks[g.key], d), 0);
+  const capped = (g) => cap() !== null && cap() !== undefined && g.dishes.some(costly); // the limit is for each course
+  const parts = (p) => String(nm(p, 'quantities') || '').split(/, | and | et /).filter(Boolean); // "6 breads and 6 desserts" -> one line each on the card
 
   // ---- packages ----
   function drawPackages() {
@@ -61,7 +62,7 @@
     $('tiffins').style.setProperty('--n', info.packages.length);
     $('tiffins').innerHTML = info.packages.map((p, i) => { const on = p.package_id === st.pkg; return `<button type="button" class="tif" role="radio" aria-checked="${on}" data-pkg="${esc(p.package_id)}">
       <span class="pic" aria-hidden="true">${tiffin(Math.min(7, 2 + i))}</span><span class="plank"></span>
-      <span class="txt"><b>${esc(nm(p, 'name'))}</b><span>${esc(t.serves(p.serves))}</span><span class="price">${priceHtml(p, st.diet)}</span></span><span class="pick">${on ? t.chosen : t.choose}</span></button>`; }).join('') || `<p class="loading">${t.noPacks}</p>`;
+      <span class="txt"><b>${esc(nm(p, 'name'))}</b><span class="price">${priceHtml(p, st.diet)}</span><span class="inc">${parts(p).map((x) => `<span>${esc(x)}</span>`).join('')}</span></span><span class="pick">${on ? t.chosen : t.choose}</span></button>`; }).join('') || `<p class="loading">${t.noPacks}</p>`;
   }
   function choose(id, picks, scroll) {
     st.pkg = id; st.picks = {};
@@ -72,7 +73,7 @@
       st.picks[g.key] = can.length === g.choose ? can : (Array.isArray(old) ? old : []).filter((d) => can.includes(d)).slice(0, g.choose);
     });
     // another package can have a lower premium limit
-    if (capped()) { let extra = costlyCount() - cap(); groups().slice().reverse().forEach((g) => ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { extra -= weight(g, st.picks[g.key], d); if (isQty(g)) delete st.picks[g.key][d]; else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); } })); }
+    groups().filter(capped).forEach((g) => { let extra = costlyCount(g) - cap(); ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { extra -= weight(g, st.picks[g.key], d); if (isQty(g)) delete st.picks[g.key][d]; else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); } }); });
     drawPackages(); drawBuild(); save();
     if (scroll) { $('dishes').scrollIntoView(); $('h-build').focus({ preventScroll: true }); }
   }
@@ -83,9 +84,9 @@
     if (!st.pkg) return drawBar();
     const p = pkg(st.pkg);
     $('h-build').textContent = `${nm(p, 'name')}, ${dietName(st.diet).toLowerCase()}`;
-    $('buildIntro').innerHTML = `${esc(t.serves(p.serves))}. ${p.quantities ? `<b>${t.quantity}</b> ${esc(nm(p, 'quantities'))}.` : ''}`;
+    $('buildIntro').innerHTML = `${p.quantities ? `<b>${t.quantity}</b> ${esc(nm(p, 'quantities'))}.` : ''}`;
     const tag = (d) => `${costly(d) ? `<i class="prem">${t.premium}</i>` : ''}${dish[d].status === 'A' ? '' : `<em>${t.soldOut}</em>`}`;
-    $('courses').innerHTML = (capped() ? `<p class="cap" id="cap" role="status"></p>` : '') + groups().map((g) => `<fieldset id="c-${g.key}" data-key="${g.key}"><legend><h3>${esc(nm(g, 'label'))}</h3><span class="count"></span></legend>
+    $('courses').innerHTML = groups().map((g) => `<fieldset id="c-${g.key}" data-key="${g.key}"><legend><h3>${esc(nm(g, 'label'))}</h3><span class="count"></span></legend>${capped(g) ? '<p class="cap" role="status"></p>' : ''}
       <div class="opts${isQty(g) ? ' wide' : ''}">${g.dishes.filter((d) => dish[d]).map((d) => { const n = esc(nm(dish[d], 'dish_name')); return isQty(g)
         ? `<div class="opt pcs" data-d="${esc(d)}"><span>${n}${tag(d)}</span><button type="button" class="rest" data-act="rest">${t.rest}</button><div class="qty"><button type="button" data-act="minus" aria-label="${t.less}: ${n}">−</button><input type="number" inputmode="numeric" min="0" max="${g.choose}" aria-label="${esc(t.qtyOf(nm(dish[d], 'dish_name')))}"><button type="button" data-act="plus" aria-label="${t.more}: ${n}">+</button></div></div>`
         : `<label class="opt"><input type="${g.choose === 1 ? 'radio' : 'checkbox'}" name="d-${g.key}" value="${esc(d)}"${dish[d].status === 'A' ? '' : ' data-out'}><span>${n}</span>${tag(d)}</label>`; }).join('')}</div></fieldset>`).join('')
@@ -93,10 +94,9 @@
     syncBuild();
   }
   function syncBuild() {
-    const atCap = capped() && costlyCount() >= cap();
-    if (capped()) { $('cap').textContent = atCap ? t.capHit(cap()) : t.capNote(cap()); $('cap').classList.toggle('hit', atCap); }
     groups().forEach((g) => {
-      const m = st.picks[g.key]; const n = count(g, m); const full = n >= g.choose; const box = $(`c-${g.key}`);
+      const m = st.picks[g.key]; const n = count(g, m); const full = n >= g.choose; const box = $(`c-${g.key}`); const atCap = capped(g) && costlyCount(g) >= cap();
+      if (capped(g)) { const e = box.querySelector('.cap'); const x = atCap && cap() ? t.capHit(ids(g, m).filter(costly).map((d) => nm(dish[d], 'dish_name')).join(', ')) : t.capNote(cap()); if (e.textContent !== x) e.textContent = x; e.classList.toggle('hit', atCap); }
       const c = box.querySelector('.count'); c.classList.toggle('full', full);
       c.textContent = isQty(g) && !isBox(g) ? (n ? t.ofPieces(n, g.choose) : t.pieces(g.choose)) : full ? t.allChosen(g.choose) : n ? t.toGo(g.choose, g.choose - n) : t.chooseN(g.choose);
       if (isQty(g)) {
@@ -109,7 +109,7 @@
       box.querySelectorAll('input').forEach((i) => { i.checked = m.includes(i.value); i.disabled = 'out' in i.dataset || (g.choose > 1 && full && !i.checked) || (atCap && costly(i.value) && !i.checked && !swap); });
     });
     const p = pkg(st.pkg);
-    $('menuCard').innerHTML = `<h3>${esc(nm(p, 'name'))}</h3><p>${esc(t.servesIn(dietName(st.diet), p.serves))}</p><dl>${groups().map((g) => { const m = st.picks[g.key]; const left = g.choose - count(g, m);
+    $('menuCard').innerHTML = `<h3>${esc(nm(p, 'name'))}</h3><p>${esc(dietName(st.diet))}</p><dl>${groups().map((g) => { const m = st.picks[g.key]; const left = g.choose - count(g, m);
       return `<div><dt>${esc(nm(g, 'label'))}</dt>${names(g, m).map((x) => `<dd>${esc(x)}</dd>`).join('')}${left ? `<dd class="todo">${isQty(g) && !isBox(g) && count(g, m) ? t.morePieces(left) : t.still(left)}</dd>` : ''}</div>`; }).join('')}</dl>
       <p class="sum">${priceHtml(p, st.diet)}</p><button type="button" class="btn" data-act="add">${st.editing >= 0 ? t.update : t.add}</button><p class="err" id="e-build" role="alert"></p>`;
     drawBar();
@@ -117,7 +117,7 @@
   /** Sets the pieces of one dish, never above what is still included */
   function setPieces(el, change) {
     const row = el.closest('.pcs'); const key = row.closest('fieldset').dataset.key; const d = row.dataset.d; const g = groups().find((x) => x.key === key); const m = st.picks[key];
-    const others = count(g, m) - (m[d] || 0); const room = isBox(g) && capped() && costly(d) ? cap() - costlyCount() + (m[d] || 0) : Infinity; const want = change((m[d] || 0), g.choose - others);
+    const others = count(g, m) - (m[d] || 0); const room = isBox(g) && capped(g) && costly(d) ? cap() - costlyCount(g) + (m[d] || 0) : Infinity; const want = change((m[d] || 0), g.choose - others);
     const n = Math.max(0, Math.min(g.choose - others, room, Math.floor(Number(want)) || 0));
     if (n) m[d] = n; else delete m[d];
     syncBuild(); save();
@@ -167,7 +167,7 @@
     const p = price(); const row = (a, b, c = '') => `<tr class="${c}"><td>${a}</td><td>${b}</td></tr>`;
     const off = info.payment_mode === 'off' || S.ordering_open !== 'Y';
     $('bill').innerHTML = st.lines.map((l, i) => { const k = pkg(l.package_id); return `<div class="line-item"><div class="t"><span>${esc(nm(k, 'name'))}</span><span>${cad(regular(k, l.diet) * l.qty)}</span></div>
-      <p>${esc(t.servesIn(dietName(l.diet), k.serves, l.qty))}</p><p>${k.menu[l.diet].map((g) => esc(names(g, l.picks[g.key]).join(', '))).join(', ')}</p>
+      <p>${esc(dietName(l.diet))}</p><p>${k.menu[l.diet].map((g) => esc(names(g, l.picks[g.key]).join(', '))).join(', ')}</p>
       <div class="acts"><div class="qty"><button type="button" data-act="less" data-i="${i}" aria-label="${t.less}: ${esc(nm(k, 'name'))}">−</button><span>${l.qty}</span><button type="button" data-act="more" data-i="${i}" aria-label="${t.more}: ${esc(nm(k, 'name'))}">+</button></div>
       <button type="button" class="link" data-act="edit" data-i="${i}">${t.change}</button><button type="button" class="link" data-act="del" data-i="${i}">${t.remove}</button></div></div>`; }).join('')
       + topups().map((a) => `<div class="line-item"><div class="t"><span>${a.qty} × ${esc(nm(a, 'addon_name'))}</span><span>${cad(a.price * a.qty)}</span></div><p>${esc(nm(a, 'size'))}</p><div class="acts"><button type="button" class="link" data-act="topdel" data-id="${a.addon_id}">${t.remove}</button></div></div>`).join('')
@@ -257,7 +257,7 @@
       const wa = String(S.whatsapp_number || '').replace(/\D/g, '');
       $('done').innerHTML = `<h1 style="font-size:clamp(36px,6vw,56px)" tabindex="-1">${t.done(esc(o.full_name.split(' ')[0]))}</h1><p class="lead">${t.thanks(esc(o.email), o.whatsapp_ok === 'Y')}</p>
         <div class="slip"><dl class="facts">${f(t.orderNo, esc(o.order_no))}${f(t.pickup, `${day(o.pickup_date)}, ${clock(o.pickup_time)}`)}${f(t.where, esc(S.pickup_address))}${f(t.party, `${day(o.event_date)}, ${clock(o.event_time)}`)}${f(t.reqShort, esc(o.requests))}${f(t.payment, o.pay_mode === 'mock' ? t.testPaid : t.paid(esc(o.card_brand), esc(o.card_last4)))}</dl>
-        ${o.items.map((l) => `<div class="line-item"><div class="t"><span>${l.qty > 1 ? `${l.qty} × ` : ''}${esc(nm(l, 'name'))}</span><span>${cad(l.regular_price * l.qty)}</span></div><p>${esc(t.servesIn(dietName(l.diet), l.serves, l.qty))}</p>${l.picks.map((g) => `<p><b>${esc(nm(g, 'label'))}${t.colon}</b> ${esc(nm(g, 'dishes').join(', '))}</p>`).join('')}</div>`).join('')}
+        ${o.items.map((l) => `<div class="line-item"><div class="t"><span>${l.qty > 1 ? `${l.qty} × ` : ''}${esc(nm(l, 'name'))}</span><span>${cad(l.regular_price * l.qty)}</span></div><p>${esc(dietName(l.diet))}</p>${l.picks.map((g) => `<p><b>${esc(nm(g, 'label'))}${t.colon}</b> ${esc(nm(g, 'dishes').join(', '))}</p>`).join('')}</div>`).join('')}
         ${(o.addons || []).map((a) => `<div class="line-item"><div class="t"><span>${a.qty} × ${esc(nm(a, 'name'))}, ${esc(nm(a, 'size'))}</span><span>${cad(a.price * a.qty)}</span></div></div>`).join('')}
         <table class="sums">${o.regular_amount > o.subtotal ? row(t.off(o.discount_pct ? num(o.discount_pct) : 0), `−${cad(o.regular_amount - o.subtotal)}`, 'off') : ''}${o.gst_amount ? row(t.gst(), cad(o.gst_amount)) : ''}${o.qst_amount ? row(t.qst(), cad(o.qst_amount)) : ''}${row(t.totalPaid, cad(o.total), 'tot')}</table></div>
         <div class="acts"><button type="button" class="btn" data-act="print">${t.print}</button>${o.receipt_url && /^https:/.test(o.receipt_url) ? `<a class="btn line" href="${esc(o.receipt_url)}" target="_blank" rel="noopener">${t.receipt}</a>` : ''}${wa ? `<a class="btn line" href="https://wa.me/${wa}?text=${encodeURIComponent(t.waHello(o.order_no))}" target="_blank" rel="noopener">${t.askWa}</a>` : ''}<a class="btn line" href="./">${t.newOrder}</a></div>`;

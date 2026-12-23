@@ -20,7 +20,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS hol_dish (
     org_id VARCHAR(5) NOT NULL, dish_id VARCHAR(60) NOT NULL,
     dish_name VARCHAR(100) NOT NULL, dish_name_fr VARCHAR(100) NULL, category VARCHAR(20) NOT NULL, diet VARCHAR(1) NOT NULL DEFAULT 'V',
-    costly VARCHAR(1) NOT NULL DEFAULT 'N',        -- Y = counts toward the package's costly limit (shown as Premium)
+    costly VARCHAR(1) NOT NULL DEFAULT 'N',        -- Y = counts toward the package's costly limit per course (shown as Premium)
     status VARCHAR(1) NOT NULL DEFAULT 'A',        -- A available, S sold out
     sort_order INT NOT NULL DEFAULT 0,
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,
@@ -28,11 +28,11 @@ const TABLES = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS hol_package (
     org_id VARCHAR(5) NOT NULL, package_id VARCHAR(20) NOT NULL,
-    name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL DEFAULT '', -- no longer shown
     price_veg DECIMAL(10,2) NOT NULL, price_nonveg DECIMAL(10,2) NOT NULL, -- regular prices
     offer_veg DECIMAL(10,2) NULL, offer_nonveg DECIMAL(10,2) NULL, -- holiday prices; NULL = regular price less hol_settings.discount_pct
     quantities VARCHAR(500) NULL, quantities_fr VARCHAR(500) NULL, included VARCHAR(300) NULL, included_fr VARCHAR(300) NULL,
-    max_costly_veg INT NULL, max_costly_nonveg INT NULL, -- costly dishes a customer may choose; NULL = no limit
+    max_costly_veg INT NULL, max_costly_nonveg INT NULL, -- costly dishes a customer may choose in each course; NULL = no limit
     menu LONGTEXT NOT NULL,                        -- JSON {V:[{key,label,label_fr,choose,mode,dishes:[dish_id]}],N:[...]}; mode qty = pieces, box = containers
     status VARCHAR(1) NOT NULL DEFAULT 'A', sort_order INT NOT NULL DEFAULT 0,
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL,

@@ -85,7 +85,7 @@ When approved, put `WHATSAPP_TOKEN` (permanent system-user token) and `WHATSAPP_
 ## 7. Check with Thanjai before opening (Admin > Pickup, offer and contact)
 - Pickup address 8453 Chemin Dalton, hours 11:30 AM to 9:30 PM, dates Dec 23 to Jan 3
 - Tuesday Dec 29 is closed (their weekly closing day); Dec 25 and Jan 1 are open. Change under "Dates with no pickup"
-- **Costly dishes**: in *Dishes* press "Mark costly". Customers see "Premium". In *Packages* set "Costly dishes allowed" (Veg and Non-Veg; now 1 in the
+- **Costly dishes**: in *Dishes* press "Mark costly". Customers see "Premium". In *Packages* set "Costly dishes in each course" (Veg and Non-Veg; now 1 in the
   two smaller packages, 2 in the three bigger ones; empty = no limit). Curry and main course portions each count; pieces do not: Rasmalai is one costly dish whatever the quantity
 - **Top-ups**: names, sizes and prices in *Top-ups*. The holiday offer is for packages only
 - **Prices**: each package has a regular price (crossed out) and a holiday price (what customers pay) in *Packages*
