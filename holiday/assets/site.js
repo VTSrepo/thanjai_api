@@ -51,8 +51,9 @@
   const missing = () => groups().filter((g) => !done(g, st.picks[g.key]));
   const cap = () => { const p = pkg(st.pkg); return st.diet === 'V' ? p.max_costly_veg : p.max_costly_nonveg; };
   const costly = (d) => dish[d] && dish[d].costly === 'Y';
-  const weight = (g, m, d) => (isBox(g) ? m[d] : 1); // two containers of a premium curry count twice, ten pieces of a premium dessert once
+  const weight = (g, m, d) => (isQty(g) ? m[d] : 1); // every portion and every piece of a premium dish counts
   const costlyCount = (g) => ids(g, st.picks[g.key]).filter(costly).reduce((y, d) => y + weight(g, st.picks[g.key], d), 0);
+  const limited = (p, d, g) => { const n = d === 'V' ? p.max_costly_veg : p.max_costly_nonveg; return n !== null && n !== undefined && g.dishes.some(costly) ? n : Infinity; };
   const capped = (g) => cap() !== null && cap() !== undefined && g.dishes.some(costly); // the limit is for each course
   const parts = (p) => String(nm(p, 'quantities') || '').split(/, | and | et /).filter(Boolean); // "6 breads and 6 desserts" -> one line each on the card
 
@@ -73,7 +74,7 @@
       st.picks[g.key] = can.length === g.choose ? can : (Array.isArray(old) ? old : []).filter((d) => can.includes(d)).slice(0, g.choose);
     });
     // another package can have a lower premium limit
-    groups().filter(capped).forEach((g) => { let extra = costlyCount(g) - cap(); ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { extra -= weight(g, st.picks[g.key], d); if (isQty(g)) delete st.picks[g.key][d]; else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); } }); });
+    groups().filter(capped).forEach((g) => { let extra = costlyCount(g) - cap(); ids(g, st.picks[g.key]).slice().reverse().forEach((d) => { if (extra > 0 && costly(d)) { const m = st.picks[g.key]; const less = Math.min(extra, weight(g, m, d)); extra -= less; if (isQty(g)) { m[d] -= less; if (!m[d]) delete m[d]; } else st.picks[g.key] = st.picks[g.key].filter((x) => x !== d); } }); });
     drawPackages(); drawBuild(); save();
     if (scroll) { $('dishes').scrollIntoView(); $('h-build').focus({ preventScroll: true }); }
   }
@@ -84,7 +85,7 @@
     if (!st.pkg) return drawBar();
     const p = pkg(st.pkg);
     $('h-build').textContent = `${nm(p, 'name')}, ${dietName(st.diet).toLowerCase()}`;
-    $('buildIntro').innerHTML = `${p.quantities ? `<b>${t.quantity}</b> ${esc(nm(p, 'quantities'))}.` : ''}`;
+    $('buildIntro').innerHTML = `${p.quantities ? `<b>${t.quantity}</b> ${esc(nm(p, 'quantities'))}.` : ''}${groups().some((g) => g.key === 'appetizer') ? ` ${t.pick}` : ''}`;
     const tag = (d) => `${costly(d) ? `<i class="prem">${t.premium}</i>` : ''}${dish[d].status === 'A' ? '' : `<em>${t.soldOut}</em>`}`;
     $('courses').innerHTML = groups().map((g) => `<fieldset id="c-${g.key}" data-key="${g.key}"><legend><h3>${esc(nm(g, 'label'))}</h3><span class="count"></span></legend>${capped(g) ? '<p class="cap" role="status"></p>' : ''}
       <div class="opts${isQty(g) ? ' wide' : ''}">${g.dishes.filter((d) => dish[d]).map((d) => { const n = esc(nm(dish[d], 'dish_name')); return isQty(g)
@@ -96,13 +97,13 @@
   function syncBuild() {
     groups().forEach((g) => {
       const m = st.picks[g.key]; const n = count(g, m); const full = n >= g.choose; const box = $(`c-${g.key}`); const atCap = capped(g) && costlyCount(g) >= cap();
-      if (capped(g)) { const e = box.querySelector('.cap'); const x = atCap && cap() ? t.capHit(ids(g, m).filter(costly).map((d) => nm(dish[d], 'dish_name')).join(', ')) : t.capNote(cap()); if (e.textContent !== x) e.textContent = x; e.classList.toggle('hit', atCap); }
+      if (capped(g)) { const e = box.querySelector('.cap'); const x = atCap && cap() ? t.capHit(ids(g, m).filter(costly).map((d) => `${isQty(g) && m[d] > 1 ? `${m[d]} × ` : ''}${nm(dish[d], 'dish_name')}`).join(', ')) : t.capNote(cap()); if (e.textContent !== x) e.textContent = x; e.classList.toggle('hit', atCap); }
       const c = box.querySelector('.count'); c.classList.toggle('full', full);
       c.textContent = isQty(g) && !isBox(g) ? (n ? t.ofPieces(n, g.choose) : t.pieces(g.choose)) : full ? t.allChosen(g.choose) : n ? t.toGo(g.choose, g.choose - n) : t.chooseN(g.choose);
       if (isQty(g)) {
-        box.querySelectorAll('.pcs').forEach((r) => { const d = r.dataset.d; const q = (m && m[d]) || 0; const stop = dish[d].status !== 'A' || full || (atCap && costly(d) && (isBox(g) || !q));
+        box.querySelectorAll('.pcs').forEach((r) => { const d = r.dataset.d; const q = (m && m[d]) || 0; const stop = dish[d].status !== 'A' || full || (atCap && costly(d));
           const inp = r.querySelector('input'); if (document.activeElement !== inp || Number(inp.value) !== q) inp.value = q; inp.disabled = dish[d].status !== 'A' || (!q && stop);
-          r.classList.toggle('on', q > 0); r.querySelector('[data-act=minus]').disabled = !q; r.querySelector('[data-act=plus]').disabled = stop; r.querySelector('.rest').hidden = stop || isBox(g) || g.choose - n < 2; });
+          r.classList.toggle('on', q > 0); r.querySelector('[data-act=minus]').disabled = !q; r.querySelector('[data-act=plus]').disabled = stop; r.querySelector('.rest').hidden = stop || isBox(g) || (capped(g) && costly(d)) || g.choose - n < 2; });
         return;
       }
       const swap = g.choose === 1 && m && m.some(costly); // changing one premium dish for another keeps the number the same
@@ -117,7 +118,7 @@
   /** Sets the pieces of one dish, never above what is still included */
   function setPieces(el, change) {
     const row = el.closest('.pcs'); const key = row.closest('fieldset').dataset.key; const d = row.dataset.d; const g = groups().find((x) => x.key === key); const m = st.picks[key];
-    const others = count(g, m) - (m[d] || 0); const room = isBox(g) && capped(g) && costly(d) ? cap() - costlyCount(g) + (m[d] || 0) : Infinity; const want = change((m[d] || 0), g.choose - others);
+    const others = count(g, m) - (m[d] || 0); const room = capped(g) && costly(d) ? cap() - costlyCount(g) + (m[d] || 0) : Infinity; const want = change((m[d] || 0), g.choose - others);
     const n = Math.max(0, Math.min(g.choose - others, room, Math.floor(Number(want)) || 0));
     if (n) m[d] = n; else delete m[d];
     syncBuild(); save();
@@ -134,22 +135,40 @@
     const name = nm(pkg(st.pkg), 'name');
     st.editing = -1; st.pkg = null; st.picks = {};
     drawPackages(); drawBuild(); drawBill(); save();
-    drawTopups(); say(t.added(name)); ($('topups').hidden ? $('order') : $('topups')).scrollIntoView();
+    say(t.added(name)); ($('topups').hidden ? $('order') : $('topups')).scrollIntoView();
   }
 
   // ---- top-ups ----
+  const COURSES = ['soup', 'appetizer', 'curry', 'rice', 'bread', 'dessert', 'other']; const TOP_MAX = 100;
   function drawTopups() {
     const list = info.addons || []; $('topups').hidden = !list.length;
-    $('topIntro').textContent = t.topIntro + (S.discount_pct ? t.topOffer(num(S.discount_pct)) : '');
-    $('topList').innerHTML = list.map((a) => { const q = st.addons[a.addon_id] || 0; const n = esc(nm(a, 'addon_name')); return `<div class="top-item${q ? ' on' : ''}" data-a="${a.addon_id}"><i class="mark ${a.diet === 'V' ? 'veg' : 'non'}" role="img" aria-label="${t[a.diet]}"></i><span class="n">${n}<small>${esc(nm(a, 'size'))}</small></span><b>${cad(a.price)}</b>
-      <div class="qty"><button type="button" data-act="topless" aria-label="${t.less}: ${n}"${q ? '' : ' disabled'}>−</button><span>${q}</span><button type="button" data-act="topmore" aria-label="${t.more}: ${n}"${q < 20 ? '' : ' disabled'}>+</button></div></div>`; }).join('');
+    const course = (a) => (COURSES.includes(a.category) ? a.category : 'other');
+    $('topList').innerHTML = COURSES.map((c) => [c, list.filter((a) => course(a) === c)]).filter(([, l]) => l.length).map(([c, l]) => `<h3>${t.courses[c]}</h3><div class="top-list">${l.map((a) => { const n = esc(nm(a, 'addon_name')); return `<div class="top-item" data-a="${a.addon_id}"><i class="mark ${a.diet === 'V' ? 'veg' : 'non'}" role="img" aria-label="${t[a.diet]}"></i><span class="n">${n}<small>${esc(nm(a, 'size'))}</small></span><b>${cad(a.price)}</b>
+      <div class="qty"><button type="button" data-act="topless" aria-label="${t.less}: ${n}">−</button><input type="number" inputmode="numeric" min="0" max="${TOP_MAX}" aria-label="${esc(t.qtyOf(nm(a, 'addon_name')))}"><button type="button" data-act="topmore" aria-label="${t.more}: ${n}">+</button></div></div>`; }).join('')}</div>`).join('');
+    syncTopups();
+  }
+  /** Quantities, and the note that says what to do first. The list itself is not redrawn, so typing and focus are kept. */
+  function syncTopups() {
+    const locked = !st.lines.length; const waiting = st.pkg && st.editing < 0; // dishes are being chosen but the package is not in the order yet
+    const key = [lang, locked, waiting && st.pkg, st.lines.map((l) => l.package_id)].join('|'); const note = $('topIntro');
+    if (note.dataset.key !== key) {
+      const one = (id) => nm(pkg(id), 'name'); note.dataset.key = key; note.classList.toggle('first', !!(locked || waiting));
+      note.innerHTML = waiting ? `<span>${esc(t.topAdd(one(st.pkg)))}</span><button type="button" class="btn" data-act="add">${t.add}</button>` : locked ? `<span>${t.topFirst}</span><a class="btn" href="#packages">${t.see}</a>`
+        : esc((st.lines.length === 1 ? t.topReady(one(st.lines[0].package_id)) : t.topReadyAll) + (S.discount_pct ? t.topOffer(num(S.discount_pct)) : ''));
+    }
+    document.querySelectorAll('#topList [data-a]').forEach((r) => { const q = st.addons[r.dataset.a] || 0; const inp = r.querySelector('input');
+      r.classList.toggle('on', q > 0); if (Number(inp.value) !== q || (inp.value === '' && document.activeElement !== inp)) inp.value = q; inp.disabled = locked && !q;
+      r.querySelector('[data-act=topless]').disabled = !q; r.querySelector('[data-act=topmore]').disabled = locked || q >= TOP_MAX; });
   }
   const topups = () => (info.addons || []).filter((a) => st.addons[a.addon_id] > 0).map((a) => ({ ...a, qty: st.addons[a.addon_id] }));
-  function setTopup(b, step) {
-    const id = b.closest('[data-a]').dataset.a; const act = b.dataset.act; const n = Math.max(0, Math.min(20, (st.addons[id] || 0) + step));
+  function setTopup(id, want) {
+    const old = st.addons[id] || 0; let n = Math.max(0, Math.min(TOP_MAX, Math.floor(Number(want)) || 0)); if (!st.lines.length) n = Math.min(n, old);
     if (n) st.addons[id] = n; else delete st.addons[id];
-    drawTopups(); drawBill(); save();
-    const again = document.querySelector(`#topList [data-a="${id}"] [data-act=${act}]:not(:disabled)`) || document.querySelector(`#topList [data-a="${id}"] button:not(:disabled)`); if (again) again.focus({ preventScroll: true });
+    syncTopups(); if (n !== old) { drawBill(); save(); }
+  }
+  function stepTopup(b, step) {
+    const row = b.closest('[data-a]'); setTopup(row.dataset.a, (st.addons[row.dataset.a] || 0) + step);
+    if (b.disabled) { const o = row.querySelector('button:not(:disabled)'); if (o) o.focus({ preventScroll: true }); }
   }
 
   // ---- bill ----
@@ -178,6 +197,7 @@
     drawBar();
   }
   function drawBar() {
+    if ($('topList').firstChild) syncTopups(); // every change of package or order ends here
     const bar = $('bar'); bar.hidden = !(st.pkg || st.lines.length);
     if (bar.hidden) return;
     if (st.pkg) {
@@ -297,7 +317,7 @@
     // one official address (e.g. www. -> without): the order kept in this browser must be there when the customer returns from Stripe
     if (API && info.page_url && new URL(info.page_url).origin !== window.location.origin) { window.location.replace(`${info.page_url}/${window.location.search}${window.location.hash}`); await new Promise(() => {}); } loadedAt = Date.now(); dish = Object.fromEntries(info.dishes.map((d) => [d.dish_id, d]));
     // drop anything saved earlier that is no longer sold
-    const good = (l) => { const p = pkg(l.package_id); return p && p.menu[l.diet] && p.menu[l.diet].every((g) => { const m = (l.picks || {})[g.key]; if (!m || Array.isArray(m) === isQty(g)) return false; const n = count(g, m); return (isQty(g) && !isBox(g) ? n > 0 && n <= g.choose : n === g.choose) && ids(g, m).every((d) => g.dishes.includes(d) && dish[d] && dish[d].status === 'A'); }); };
+    const good = (l) => { const p = pkg(l.package_id); return p && p.menu[l.diet] && p.menu[l.diet].every((g) => { const m = (l.picks || {})[g.key]; if (!m || Array.isArray(m) === isQty(g)) return false; const n = count(g, m); return (isQty(g) && !isBox(g) ? n > 0 && n <= g.choose : n === g.choose) && ids(g, m).every((d) => g.dishes.includes(d) && dish[d] && dish[d].status === 'A') && ids(g, m).filter(costly).reduce((x, d) => x + weight(g, m, d), 0) <= limited(p, l.diet, g); }); };
     Object.keys(st.addons).forEach((id) => { if (!(info.addons || []).some((a) => String(a.addon_id) === id)) delete st.addons[id]; });
     const before = st.lines.length; st.lines = st.lines.filter(good);
     if (before !== st.lines.length) { st.editing = -1; say(t.changed); }
@@ -309,7 +329,7 @@
   const actions = {
     lang: () => setLang(lang === 'fr' ? 'en' : 'fr'), add, print: () => window.print(), pay: (b) => payNow(b), tobill: () => $('bill').scrollIntoView({ block: 'end' }),
     plus: (b) => setPieces(b, (n) => n + 1), minus: (b) => setPieces(b, (n) => n - 1), rest: (b) => setPieces(b, (n, max) => max),
-    topmore: (b) => setTopup(b, 1), topless: (b) => setTopup(b, -1), topdel: (b) => { delete st.addons[b.dataset.id]; drawTopups(); drawBill(); save(); },
+    topmore: (b) => stepTopup(b, 1), topless: (b) => stepTopup(b, -1), topdel: (b) => setTopup(b.dataset.id, 0),
     more: (b) => { const l = st.lines[b.dataset.i]; l.qty = Math.min(10, l.qty + 1); drawBill(); save(); },
     less: (b) => { const l = st.lines[b.dataset.i]; if (l.qty > 1) { l.qty -= 1; drawBill(); save(); } },
     del: (b) => { st.lines.splice(b.dataset.i, 1); if (st.editing >= 0) { st.editing = -1; if (st.pkg) syncBuild(); } drawBill(); save(); },
@@ -325,8 +345,11 @@
     if (!g || !step) return; ev.preventDefault(); const b = [...g.querySelectorAll('[role=radio]')]; const i = (b.indexOf(ev.target) + step + b.length) % b.length;
     if (b[i].dataset.diet) { b[i].click(); g.querySelector(`[data-diet=${st.diet}]`).focus(); } else b[i].focus();
   });
+  $('courses').addEventListener('input', (ev) => { if (ev.target.closest('.pcs')) { const v = ev.target.value; setPieces(ev.target, () => v); } });
+  $('topList').addEventListener('input', (ev) => setTopup(ev.target.closest('[data-a]').dataset.a, ev.target.value));
+  $('topList').addEventListener('change', (ev) => { if (ev.target.value === '') ev.target.value = 0; });
   $('courses').addEventListener('change', (ev) => {
-    if (ev.target.closest('.pcs')) { const v = ev.target.value; setPieces(ev.target, () => v); return; }
+    if (ev.target.closest('.pcs')) { if (ev.target.value === '') ev.target.value = 0; return; }
     const key = ev.target.closest('fieldset').dataset.key; const g = groups().find((x) => x.key === key); const v = ev.target.value; const m = st.picks[key] || [];
     st.picks[key] = g.choose === 1 ? [v] : ev.target.checked ? [...m, v].slice(0, g.choose) : m.filter((x) => x !== v);
     syncBuild(); save();
