@@ -59,7 +59,7 @@ const DISH_FR = {
 DISHES.forEach((d) => { d.dish_name_fr = DISH_FR[d.dish_name] || d.dish_name; });
 
 const SETTINGS = {
-  menu_version: 3, // see migrations/018_holiday.js
+  menu_version: 4, // see migrations/018_holiday.js
   ordering_open: 'Y', offer_name: 'Special Holiday Offer', offer_name_fr: 'Offre spéciale des Fêtes', discount_pct: 0, // packages have their own holiday price
   first_pickup: '2026-12-23', last_pickup: '2027-01-03', closed_dates: '2026-12-29', // Tuesday: closed
   day_start: '11:30', day_end: '21:30', slot_minutes: 30, notice_hours: 24, max_orders_per_day: 0,
@@ -77,7 +77,7 @@ const ADDONS = Object.entries({
     ['Paneer 65', 'Paneer 65', '500 g', 15, 'V'],
     ['Chilli Paneer', 'Paneer au piment', '500 g', 15, 'V'],
     ['Paneer Tikka', 'Paneer Tikka', '500 g', 15, 'V'],
-    ['Chicken Samosa', 'Samosa au poulet', '10 pcs', 20, 'N'],
+    ['Chicken Samosa', 'Samosa au poulet', '1 piece', 2, 'N'],
     ['Chicken Manchurian', 'Poulet Manchurian', '500 g', 15, 'N'],
     ['Chicken 777', 'Poulet 777', '500 g', 15, 'N'],
     ['Chicken 65', 'Poulet 65', '500 g', 15, 'N'],
@@ -111,6 +111,11 @@ const ADDONS = Object.entries({
     ['Moong Dal Halwa', 'Halwa au moong dal', '1 piece', 4, 'V'],
     ['Kesari', 'Kesari', '1 piece', 3, 'V'],
   ],
-}).flatMap(([category, list]) => list.map((a) => [category, ...a]))
-  .map(([category, addon_name, addon_name_fr, size, price, diet], i) => ({ addon_name, addon_name_fr, category, size, size_fr: size.replace('pcs', 'morceaux').replace('1 piece', '1 morceau'), price, diet, sort_order: i + 1 }));
+}).flatMap(([category, list]) => list.map(([addon_name, addon_name_fr, size, price, diet]) => ({ addon_name, addon_name_fr, category, size, price, diet })));
+// The other package dishes, with no price yet (0): only the admin shows them until a price is entered
+const topupSize = (d) => ({ curry: '500 g', rice: '900 g' }[d.category] || (d.dish_name === 'Chicken Pakora' ? '500 g' : '1 piece'));
+DISHES.filter((d) => !ADDONS.some((a) => a.addon_name === d.dish_name)).forEach((d) => ADDONS.push({ addon_name: d.dish_name, addon_name_fr: d.dish_name_fr, category: d.category, size: topupSize(d), price: 0, diet: d.diet }));
+// page order: by course, vegetarian first
+const courseNo = (a) => ['appetizer', 'curry', 'rice', 'bread', 'dessert'].indexOf(a.category) * 2 + (a.diet === 'V' ? 0 : 1);
+ADDONS.sort((a, b) => courseNo(a) - courseNo(b)).forEach((a, i) => { a.size_fr = a.size.replace('pcs', 'morceaux').replace('1 piece', '1 morceau'); a.sort_order = i + 1; });
 module.exports = { PACKAGES, DISHES, ADDONS, SETTINGS, LABEL_FR, slug };

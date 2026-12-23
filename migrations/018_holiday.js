@@ -14,7 +14,7 @@ const TABLES = [
     taxable VARCHAR(1) NOT NULL DEFAULT 'Y', gst_rate DECIMAL(6,3) NOT NULL, qst_rate DECIMAL(6,3) NOT NULL,
     pickup_address VARCHAR(300) NULL,
     phone VARCHAR(30) NULL, whatsapp_number VARCHAR(30) NULL, contact_email VARCHAR(150) NULL, notify_email VARCHAR(300) NULL,
-    menu_version INT NOT NULL DEFAULT 3,           -- 2 = revised menu of Dec 23, 3 = see upgradePicks
+    menu_version INT NOT NULL DEFAULT 4,           -- 2 = revised menu of Dec 23, 3 = see upgradePicks, 4 = see upgradeTopups
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS hol_dish (
@@ -126,7 +126,7 @@ async function upgradeOptions(conn) {
 }
 
 /** Fourth release: picks, grams, 8 curries in Ultimate, Potato Bonda, Moong Dal Halwa (was Ashoka), top-ups by course with new sizes. Changes only these things, so edits made in the admin stay. */
-const TOPUP_PRICES = ["Vegetable Samosa", "Veg Pakora", "Plain Naan", "Butter Naan", "Garlic Naan", "Chapathi", "Parotta", "Gulab Jamun", "Rasmalai", "Carrot Halwa", "Moong Dal Halwa", "Kesari"];
+const TOPUP_PRICES = ["Vegetable Samosa", "Chicken Samosa", "Veg Pakora", "Plain Naan", "Butter Naan", "Garlic Naan", "Chapathi", "Parotta", "Gulab Jamun", "Rasmalai", "Carrot Halwa", "Moong Dal Halwa", "Kesari"];
 async function upgradePicks(conn, orgs) {
   for (const { org_id } of orgs) {
     const [[s]] = await conn.query("SELECT menu_version FROM hol_settings WHERE org_id = ?", [org_id]);
@@ -157,6 +157,28 @@ async function upgradePicks(conn, orgs) {
   }
 }
 
+/** Fifth release: the other package dishes become top-ups without a price (hidden until one is entered); Chicken Samosa per piece. */
+async function upgradeTopups(conn, orgs) {
+  let done = false;
+  for (const { org_id } of orgs) {
+    const [[s]] = await conn.query("SELECT menu_version FROM hol_settings WHERE org_id = ?", [org_id]);
+    if (!s || s.menu_version >= 4) continue;
+    await conn.beginTransaction();
+    try {
+      const [old] = await conn.query("SELECT addon_id, addon_name FROM hol_addon WHERE org_id = ? ORDER BY addon_id", [org_id]);
+      for (const a of ADDONS) {
+        const same = old.find((x) => x.addon_name === a.addon_name);
+        if (same) await conn.query("UPDATE hol_addon SET sort_order = ? WHERE addon_id = ?", [a.sort_order, same.addon_id]); else await conn.query("INSERT INTO hol_addon SET ?", [{ org_id, ...a }]);
+      }
+      const samosa = ADDONS.find((a) => a.addon_name === "Chicken Samosa");
+      await conn.query("UPDATE hol_addon SET size = ?, size_fr = ?, price = ? WHERE org_id = ? AND addon_name = ? AND size = '10 pcs'", [samosa.size, samosa.size_fr, samosa.price, org_id, samosa.addon_name]);
+      await conn.query("UPDATE hol_settings SET menu_version = 4 WHERE org_id = ?", [org_id]);
+      await conn.commit(); done = true;
+    } catch (e) { await conn.rollback(); throw e; }
+  }
+  return done;
+}
+
 /** Third release: revised menu, prices and top-ups of Dec 23. Runs once. What is no longer sold is hidden, not deleted. */
 async function upgradeMenu(conn, orgs, hadAddons) {
   const [cols] = await conn.query("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('hol_settings', 'hol_package')");
@@ -181,7 +203,7 @@ async function upgradeMenu(conn, orgs, hadAddons) {
     await conn.query("UPDATE hol_settings SET offer_name = ?, offer_name_fr = ?, discount_pct = ? WHERE org_id = ?", [SETTINGS.offer_name, SETTINGS.offer_name_fr, SETTINGS.discount_pct, org_id]);
   }
   // last on purpose: this column marks the upgrade as done
-  await conn.query("ALTER TABLE hol_settings ADD COLUMN menu_version INT NOT NULL DEFAULT 3");
+  await conn.query("ALTER TABLE hol_settings ADD COLUMN menu_version INT NOT NULL DEFAULT 4");
   return true;
 }
 
@@ -194,7 +216,7 @@ module.exports = async function holiday(conn, orgs) {
   if (!Number(hasCourse)) await conn.query("ALTER TABLE hol_addon ADD COLUMN category VARCHAR(20) NOT NULL DEFAULT 'other' AFTER addon_name_fr");
   upgraded = (await upgradeMenu(conn, orgs, Number(hadAddons))) || upgraded;
   await upgradePicks(conn, orgs);
-  upgraded = upgraded || !Number(hasCourse);
+  upgraded = (await upgradeTopups(conn, orgs)) || upgraded || !Number(hasCourse);
   let seeded = 0;
   for (const { org_id } of orgs) {
     if (!Number(hadAddons)) for (const a of ADDONS) await conn.query("INSERT INTO hol_addon SET ?", [{ org_id, ...a }]);

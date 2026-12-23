@@ -87,7 +87,7 @@ When approved, put `WHATSAPP_TOKEN` (permanent system-user token) and `WHATSAPP_
 - Tuesday Dec 29 is closed (their weekly closing day); Dec 25 and Jan 1 are open. Change under "Dates with no pickup"
 - **Costly dishes**: in *Dishes* press "Mark costly". Customers see "Premium". In *Packages* set "Costly dishes in each course" (Veg and Non-Veg; now 1 in the
   two smaller packages, 2 in the three bigger ones; empty = no limit). Every portion and every piece counts: with a limit of 1, a customer can take 1 piece of a costly dessert
-- **Top-ups**: names, courses, sizes and prices in *Top-ups*. The holiday offer is for packages only
+- **Top-ups**: names, courses, sizes and prices in *Top-ups*. Dishes under "Waiting for a price" are not on the website until a price is saved. The holiday offer is for packages only
 - **Prices**: each package has a regular price (crossed out) and a holiday price (what customers pay) in *Packages*
 - **Curries and main courses** are chosen in portions of 500 g and 900 g; the same dish can be taken twice
 - **Appetizers, breads and desserts** are chosen by quantity up to the number included; that number is in *Packages* ("Customers choose", counted in pieces)
