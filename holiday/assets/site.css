@@ -155,7 +155,8 @@ footer{background:var(--leaf2);color:#fff;padding:44px var(--gut) 52px;display:g
 .ticker:hover p,.ticker.still p{animation-play-state:paused}
 @keyframes run{to{transform:translateX(-100%)}}
 @media(max-width:760px){.top{gap:14px}.lang{margin-left:auto}.brand img{height:32px}.scroll-band{padding-top:44px}.parchment{width:calc(100% - 16px)}.hero h1 img{margin-bottom:12px}}
-@media(max-width:400px){.top .cart{padding:6px 10px}}
+@media(max-width:400px){.top{gap:10px}.top .cart{padding:6px 9px;font-size:15px;gap:7px}.lang{font-size:15px}.brand img{height:27px}}
+@media(max-width:350px){.brand img{height:22px}.top .cart,.lang{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.ticker{-webkit-mask:none;mask:none}.ticker p{animation:none;flex:1;flex-wrap:wrap;justify-content:center;white-space:normal}.ticker p+p{display:none}}
 nav[hidden]+.lang{margin-left:auto}
 

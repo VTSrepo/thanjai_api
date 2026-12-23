@@ -2,7 +2,7 @@
 window.HOLIDAY_TEXT = {
   en: {
     title: 'Thanjai Caterers: Holiday Party Packages for Christmas and New Year', other: 'Français', skip: 'Skip to packages', packages: 'Packages', pickup: 'Pickup', contact: 'Contact', yourOrder: 'Your order',
-    tagline: 'Celebrate Together. Feast Together.', intro: 'Five South Indian party packages. Pick your dishes, choose a pickup time, and collect your feast ready to serve.', cta: 'Choose your package',
+    tagline: 'Celebrate Together. Feast Together.', intro: 'Five Indian party packages. Pick your dishes, choose a pickup time, and collect your feast ready to serve.', cta: 'Choose your package',
     scrollTitle: 'Holiday Party Packages 2026–2027', occasions: ['Christmas', 'New Year’s Eve', 'New Year’s Day', 'Family Gatherings', 'Corporate Parties'],
     offer: (n, p) => (p ? `${n}: ${p}% off every package` : `${n}: reduced prices on every package`), howMany: 'Choose your package', dietLabel: 'Vegetarian or non-vegetarian', V: 'Vegetarian', N: 'Non-Vegetarian', loading: 'Loading packages…', yourMenu: 'Your menu',
     noPacks: 'Holiday packages are not available right now. Please call us.', regular: 'Regular price', chosen: 'Chosen', choose: 'Choose',
@@ -36,7 +36,7 @@ window.HOLIDAY_TEXT = {
   },
   fr: {
     title: 'Thanjai Caterers : forfaits des Fêtes pour Noël et le jour de l’An', other: 'English', skip: 'Aller aux forfaits', packages: 'Forfaits', pickup: 'Ramassage', contact: 'Nous joindre', yourOrder: 'Votre commande',
-    tagline: 'Célébrons ensemble. Festoyons ensemble.', intro: 'Cinq forfaits du sud de l’Inde. Choisissez vos plats et votre heure de ramassage, puis venez chercher votre festin prêt à servir.', cta: 'Choisir votre forfait',
+    tagline: 'Célébrons ensemble. Festoyons ensemble.', intro: 'Cinq forfaits de cuisine indienne. Choisissez vos plats et votre heure de ramassage, puis venez chercher votre festin prêt à servir.', cta: 'Choisir votre forfait',
     scrollTitle: 'Forfaits des Fêtes 2026–2027', occasions: ['Noël', 'Veille du jour de l’An', 'Jour de l’An', 'Réunions de famille', 'Fêtes d’entreprise'],
     offer: (n, p) => (p ? `${n} : ${p} % de rabais sur tous les forfaits` : `${n} : prix réduits sur tous les forfaits`), howMany: 'Choisissez votre forfait', dietLabel: 'Végétarien ou non végétarien', V: 'Végétarien', N: 'Non végétarien', loading: 'Chargement des forfaits…', yourMenu: 'Votre menu',
     noPacks: 'Les forfaits des Fêtes ne sont pas offerts en ce moment. Veuillez nous appeler.', regular: 'Prix courant', chosen: 'Choisi', choose: 'Choisir',
