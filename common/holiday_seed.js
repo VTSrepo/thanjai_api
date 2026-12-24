@@ -26,10 +26,10 @@ const menu = ({ pieces, curries, mains }) => {
 
 // [id, name, French name, tagline, serves, pieces, curries, mains, Veg regular and holiday price, Non-Veg regular and holiday price, costly dishes allowed]
 const PACKAGES = [
-  ['MINI', 'Holiday Mini Feast', 'Mini-festin des Fêtes', 'Small family celebration', '2–3', 6, 2, 2, 76, 70, 93, 85, 1],
-  ['FAMILY', 'Festive Family Feast', 'Festin familial des Fêtes', 'Perfect for family dinners', '4–5', 10, 3, 2, 110, 100, 132, 120, 1],
-  ['GRAND', 'Grand Holiday Feast', 'Grand festin des Fêtes', 'For larger families and private parties', '10–12', 15, 3, 4, 160, 145, 193, 175, 2],
-  ['ROYAL', 'Royal Festive Banquet', 'Banquet royal des Fêtes', 'For large gatherings and special events', '15–18', 20, 5, 4, 210, 190, 255, 230, 2],
+  ['MINI', 'Holiday Mini Feast', 'Mini-festin des Fêtes', 'Small family celebration', '5–6', 6, 2, 2, 76, 70, 93, 85, 1],
+  ['FAMILY', 'Festive Family Feast', 'Festin familial des Fêtes', 'Perfect for family dinners', '8–10', 10, 3, 2, 110, 100, 132, 120, 1],
+  ['GRAND', 'Grand Holiday Feast', 'Grand festin des Fêtes', 'For larger families and private parties', '12–15', 15, 3, 4, 160, 145, 193, 175, 2],
+  ['ROYAL', 'Royal Festive Banquet', 'Banquet royal des Fêtes', 'For large gatherings and special events', '15–20', 20, 5, 4, 210, 190, 255, 230, 2],
   ['ULTIMATE', 'Ultimate Holiday Celebration', 'Célébration ultime des Fêtes', 'For corporate events and grand celebrations', '20–25', 25, 8, 5, 260, 235, 322, 290, 2],
 ].map(([package_id, name, name_fr, tagline, serves, pieces, curries, mains, price_veg, offer_veg, price_nonveg, offer_nonveg, cap], i) => ({
   package_id, name, name_fr, tagline, serves, price_veg, offer_veg, price_nonveg, offer_nonveg, max_costly_veg: cap, max_costly_nonveg: cap, sort_order: i + 1,
@@ -59,7 +59,7 @@ const DISH_FR = {
 DISHES.forEach((d) => { d.dish_name_fr = DISH_FR[d.dish_name] || d.dish_name; });
 
 const SETTINGS = {
-  menu_version: 4, // see migrations/018_holiday.js
+  menu_version: 5, // see migrations/018_holiday.js
   ordering_open: 'Y', offer_name: 'Special Holiday Offer', offer_name_fr: 'Offre spéciale des Fêtes', discount_pct: 0, // packages have their own holiday price
   first_pickup: '2026-12-23', last_pickup: '2027-01-03', closed_dates: '2026-12-29', // Tuesday: closed
   day_start: '11:30', day_end: '21:30', slot_minutes: 30, notice_hours: 24, max_orders_per_day: 0,

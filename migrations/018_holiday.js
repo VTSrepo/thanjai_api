@@ -14,7 +14,7 @@ const TABLES = [
     taxable VARCHAR(1) NOT NULL DEFAULT 'Y', gst_rate DECIMAL(6,3) NOT NULL, qst_rate DECIMAL(6,3) NOT NULL,
     pickup_address VARCHAR(300) NULL,
     phone VARCHAR(30) NULL, whatsapp_number VARCHAR(30) NULL, contact_email VARCHAR(150) NULL, notify_email VARCHAR(300) NULL,
-    menu_version INT NOT NULL DEFAULT 4,           -- 2 = revised menu of Dec 23, 3 = see upgradePicks, 4 = see upgradeTopups
+    menu_version INT NOT NULL DEFAULT 5,           -- 2 = revised menu of Dec 23, 3 = see upgradePicks, 4 = see upgradeTopups, 5 = see upgradeServes
     updated_by VARCHAR(100) NULL, updated_date DATETIME NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS hol_dish (
@@ -28,7 +28,7 @@ const TABLES = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS hol_package (
     org_id VARCHAR(5) NOT NULL, package_id VARCHAR(20) NOT NULL,
-    name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL DEFAULT '', -- no longer shown
+    name VARCHAR(100) NOT NULL, name_fr VARCHAR(100) NULL, tagline VARCHAR(150) NULL, serves VARCHAR(20) NOT NULL DEFAULT '', -- people, as 5–6; empty = not shown
     price_veg DECIMAL(10,2) NOT NULL, price_nonveg DECIMAL(10,2) NOT NULL, -- regular prices
     offer_veg DECIMAL(10,2) NULL, offer_nonveg DECIMAL(10,2) NULL, -- holiday prices; NULL = regular price less hol_settings.discount_pct
     quantities VARCHAR(500) NULL, quantities_fr VARCHAR(500) NULL, included VARCHAR(300) NULL, included_fr VARCHAR(300) NULL,
@@ -157,6 +157,18 @@ async function upgradePicks(conn, orgs) {
   }
 }
 
+/** Sixth release: how many people each package serves (Dec 24). Touches nothing else. */
+async function upgradeServes(conn, orgs) {
+  let done = false;
+  for (const { org_id } of orgs) {
+    const [[s]] = await conn.query("SELECT menu_version FROM hol_settings WHERE org_id = ?", [org_id]);
+    if (!s || s.menu_version >= 5) continue;
+    for (const p of PACKAGES) await conn.query("UPDATE hol_package SET serves = ? WHERE org_id = ? AND package_id = ?", [p.serves, org_id, p.package_id]);
+    await conn.query("UPDATE hol_settings SET menu_version = 5 WHERE org_id = ?", [org_id]); done = true;
+  }
+  return done;
+}
+
 /** Fifth release: the other package dishes become top-ups without a price (hidden until one is entered); Chicken Samosa per piece. */
 async function upgradeTopups(conn, orgs) {
   let done = false;
@@ -203,7 +215,7 @@ async function upgradeMenu(conn, orgs, hadAddons) {
     await conn.query("UPDATE hol_settings SET offer_name = ?, offer_name_fr = ?, discount_pct = ? WHERE org_id = ?", [SETTINGS.offer_name, SETTINGS.offer_name_fr, SETTINGS.discount_pct, org_id]);
   }
   // last on purpose: this column marks the upgrade as done
-  await conn.query("ALTER TABLE hol_settings ADD COLUMN menu_version INT NOT NULL DEFAULT 4");
+  await conn.query("ALTER TABLE hol_settings ADD COLUMN menu_version INT NOT NULL DEFAULT 5");
   return true;
 }
 
@@ -217,6 +229,7 @@ module.exports = async function holiday(conn, orgs) {
   upgraded = (await upgradeMenu(conn, orgs, Number(hadAddons))) || upgraded;
   await upgradePicks(conn, orgs);
   upgraded = (await upgradeTopups(conn, orgs)) || upgraded || !Number(hasCourse);
+  upgraded = (await upgradeServes(conn, orgs)) || upgraded;
   let seeded = 0;
   for (const { org_id } of orgs) {
     if (!Number(hadAddons)) for (const a of ADDONS) await conn.query("INSERT INTO hol_addon SET ?", [{ org_id, ...a }]);
