@@ -95,3 +95,13 @@ When approved, put `WHATSAPP_TOKEN` (permanent system-user token) and `WHATSAPP_
 - GST 5% and QST 9.975% are added to the holiday price
 - Refunds are made in the Stripe dashboard, then marked in the admin
 - French texts of dishes and packages: please have a French speaker read them (all editable in the admin)
+
+## Visitor counts
+
+*Admin > Visitors* shows visits, visitors, each step up to payment, and paid orders per Montreal day. `stats/` is reusable for the other Thanjai
+websites: add the site to `SITES` in `stats/app.js`, then put the one line from the top of `stats/stats.js` on its pages (served at `/v1/track/stats.js`).
+
+- No cookies and no stored IP address; a visitor is an anonymous code that changes every day
+- Mark shared links to see where visitors come from: `.../Holidaypackage/?src=video`, `?src=qr`, `?src=facebook`
+- Leave a staff phone or computer out: open the page once on it with `?nocount=1`
+- Tables `web_event`, `web_salt` (`migrations/019_web_stats.js`)

@@ -59,6 +59,7 @@ const staff = (method, url, roles, fn) => app[method](`/api/admin${url}`, requir
 staff("get", "/orders", ["HOL_ORDERS"], (req) => m.orders(req.user.org_id));
 staff("post", "/order", ["HOL_ORDERS:E"], (req) => m.updateOrder(req.user, req.body || {}));
 staff("post", "/resend", ["HOL_ORDERS:E"], (req) => m.resend(req.user, req.body || {}));
+staff("get", "/stats", ["HOL_ORDERS"], (req) => m.visitors(req.user.org_id, req.query));
 staff("get", "/setup", ["HOL_SETUP"], (req) => m.setup(req.user.org_id));
 staff("post", "/settings", ["HOL_SETUP:E"], (req) => m.saveSettings(req.user, req.body || {}));
 staff("post", "/package", ["HOL_SETUP:E"], (req) => m.savePackage(req.user, req.body || {}));

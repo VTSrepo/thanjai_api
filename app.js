@@ -44,6 +44,8 @@ if (tanjoApp) app.post("/tanjo/api/payments/stripe/webhook", express.raw({ type:
 let holidayApp = null;
 try { holidayApp = require("./holiday/app"); } catch (e) { console.error("Holiday packages not loaded:", e.message); }
 if (holidayApp) app.post("/holiday/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), holidayApp.webhook);
+// Visitor counts of the websites (/v1/track). Before the body parsers and the staff CORS list: it has its own.
+try { app.use("/track", require("./stats/app").app); } catch (e) { console.error("Visitor counts not loaded:", e.message); }
 app.use(bodyParser.json({ limit: "10mb" }));
 app.use(bodyParser.urlencoded({ extended: false }));
 

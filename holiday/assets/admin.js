@@ -115,6 +115,21 @@
   }
 
   // ---- top-ups ----
+  // ---- visitors ----
+  let visit = null; let visitDays = 7;
+  const SRC = { direct: 'Direct link, QR code or WhatsApp', facebook: 'Facebook', instagram: 'Instagram', google: 'Google', whatsapp: 'WhatsApp', youtube: 'YouTube', bing: 'Bing', 'thanjai-website': 'Thanjai website' };
+  async function loadVisitors() { const back = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }); visit = await api(`api/admin/stats?from=${visitDays ? back(visitDays - 1) : '2026-12-01'}`); if (tab === 'visitors') drawVisitors(); }
+  function drawVisitors() {
+    if (!visit) { view.innerHTML = '<h2>Visitors</h2><p class="hint">Loading…</p>'; loadVisitors().catch((e) => { view.innerHTML = `<h2>Visitors</h2><p class="err">${esc(e.message)}</p>`; }); return; }
+    const COL = [['visits', 'Visits'], ['visitors', 'Visitors'], ['choose', 'Chose a package'], ['added', 'Added to order'], ['pay', 'Went to payment'], ['orders', 'Paid orders']];
+    const sum = (k) => visit.days.reduce((x, r) => x + (r[k] || 0), 0); const name = (k) => { const [id, d] = k.split('-'); const p = setup && setup.packages.find((x) => x.package_id === id); return `${p ? p.name : id}, ${diet(d)}`; };
+    const list = (title, rows, label) => `<div class="card"><h3>${title}</h3><table class="tbl" style="margin-top:10px"><tbody>${rows.map((r) => `<tr><td>${esc(label(r.k))}</td><td class="n">${r.n}</td></tr>`).join('') || '<tr><td>Nothing yet</td></tr>'}</tbody></table></div>`;
+    view.innerHTML = `<div class="row"><h2>Visitors</h2><label>Show <select id="visitDays">${[[1, 'Today'], [7, 'Last 7 days'], [0, 'All']].map(([v, l]) => `<option value="${v}"${v === visitDays ? ' selected' : ''}>${l}</option>`).join('')}</select></label><button class="btn line" data-a="visitRefresh">Refresh</button></div>
+      <p class="hint">${visit.since ? `Counting since ${day(visit.since)}. ` : 'No visits counted yet. '}Days are Montreal days. “Visits” counts each time the page is opened in a new tab; “Visitors” counts a person once a day, and so do the next columns. Paid orders come from the orders, without test and cancelled ones.</p>
+      <div class="scroll"><table class="tbl"><thead><tr><th>Day</th>${COL.map(([, l]) => `<th class="n">${l}</th>`).join('')}<th class="n">Sales with tax</th></tr></thead><tbody>${visit.days.map((r) => `<tr><td>${day(r.d)}</td>${COL.map(([k]) => `<td class="n">${r[k] || 0}</td>`).join('')}<td class="n">${cad(r.sales)}</td></tr>`).join('') || '<tr><td colspan="8">Nothing in these days.</td></tr>'}</tbody>${visit.days.length > 1 ? `<tfoot><tr><td><b>Total</b></td>${COL.map(([k]) => `<td class="n"><b>${sum(k)}</b></td>`).join('')}<td class="n"><b>${cad(sum('sales'))}</b></td></tr></tfoot>` : ''}</table></div>
+      <h3 style="margin:26px 0 12px">Visitors by</h3><div class="grid">${list('Where they came from', visit.source, (k) => SRC[k] || k)}${list('Device', visit.device, (k) => ({ P: 'Phone', T: 'Tablet', C: 'Computer' }[k]))}${list('Language of the page', visit.lang, (k) => (k === 'fr' ? 'French' : 'English'))}${list('Package they looked at', visit.detail, name)}</div>`;
+  }
+
   function drawTopups() {
     const need = setup.addons.filter((a) => !(a.price > 0));
     view.innerHTML = `<div class="row"><h2>Top-ups</h2><button class="btn" data-a="editTop" data-id="">New top-up</button></div><p class="hint" style="margin-bottom:14px">Extra items customers can add to any package. The holiday offer is for packages only, so customers pay the price shown here.</p>${need.length ? `<form class="card" id="priceForm"><h3>Waiting for a price (${need.length})</h3><p class="hint">These dishes are not on the website yet. Type the prices you have and press Save prices. Each dish appears on the website as soon as it has a price.</p><div class="scroll"><table class="tbl" style="margin-top:14px"><thead><tr><th>Item</th><th>Course</th><th>Size</th><th>Price ($)</th><th></th></tr></thead><tbody>${need.map((a) => `<tr><td><i class="mark ${a.diet === 'V' ? 'veg' : 'non'}"></i> <b>${esc(a.addon_name)}</b></td><td>${TOPCAT[a.category] || 'Others'}</td><td>${esc(a.size)}</td><td><input name="${a.addon_id}" type="number" step="0.01" min="0.01" max="9999" style="width:110px;margin:0" aria-label="Price of ${esc(a.addon_name)}"></td><td class="n"><button type="button" class="btn line" data-a="editTop" data-id="${a.addon_id}">Edit</button></td></tr>`).join('')}</tbody></table></div><div class="acts2"><button class="btn">Save prices</button></div></form><h3 style="margin:26px 0 12px">Top-ups with a price</h3>` : ''}<div class="scroll"><table class="tbl"><thead><tr><th>Item</th><th>Course</th><th>Size</th><th class="n">Price</th><th>On the website</th><th></th></tr></thead><tbody>${setup.addons.filter((a) => a.price > 0).map((a) => `<tr><td><i class="mark ${a.diet === 'V' ? 'veg' : 'non'}"></i> <b>${esc(a.addon_name)}</b>${a.addon_name_fr !== a.addon_name ? `<small>${esc(a.addon_name_fr)}</small>` : ''}</td><td>${TOPCAT[a.category] || 'Others'}</td><td>${esc(a.size)}</td><td class="n">${cad(a.price)}</td><td>${a.status === 'A' ? 'Yes' : 'Hidden'}</td><td class="n"><button class="btn line" data-a="editTop" data-id="${a.addon_id}">Edit</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -137,7 +152,7 @@
       <p class="err" id="setErr" role="alert"></p><div class="acts2"><button class="btn">Save settings</button></div></form>`;
   }
   // ---- shell ----
-  const TABS = [['orders', 'Orders', 'HOL_ORDERS'], ['kitchen', 'Kitchen sheet', 'HOL_ORDERS'], ['packages', 'Packages', 'HOL_SETUP'], ['dishes', 'Dishes', 'HOL_SETUP'], ['topups', 'Top-ups', 'HOL_SETUP'], ['settings', 'Pickup, offer and contact', 'HOL_SETUP']];
+  const TABS = [['orders', 'Orders', 'HOL_ORDERS'], ['kitchen', 'Kitchen sheet', 'HOL_ORDERS'], ['visitors', 'Visitors', 'HOL_ORDERS'], ['packages', 'Packages', 'HOL_SETUP'], ['dishes', 'Dishes', 'HOL_SETUP'], ['topups', 'Top-ups', 'HOL_SETUP'], ['settings', 'Pickup, offer and contact', 'HOL_SETUP']];
   function draw() {
     $('tabs').innerHTML = TABS.filter((t) => can(t[2])).map(([k, t]) => `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}>${t}</button>`).join('');
     const w = []; const go = 'Ask your website team to finish the setup.';
@@ -146,7 +161,7 @@
       if (!data.email_ready) w.push(`E-mails are not being sent. ${go}`);
     }
     $('status').innerHTML = w.map((x) => `<p>${x}</p>`).join('');
-    ({ orders: drawOrders, kitchen: drawKitchen, packages: drawPackages, dishes: drawDishes, topups: drawTopups, settings: drawSettings })[tab]();
+    ({ orders: drawOrders, kitchen: drawKitchen, visitors: drawVisitors, packages: drawPackages, dishes: drawDishes, topups: drawTopups, settings: drawSettings })[tab]();
   }
   async function start() {
     $('login').hidden = true; $('app').hidden = false; $('who').innerHTML = `<span>${esc(me.user_name || me.user_id)}</span><a href="./" target="_blank">See website</a><button data-a="out">Sign out</button>`;
@@ -160,6 +175,7 @@
   }
   const reloadSetup = async (msg) => { setup = await api('api/admin/setup'); if (dlg.open) dlg.close(); toast(msg); draw(); };
   const acts = {
+    visitRefresh: () => loadVisitors(),
     out: signOut, close: () => dlg.close(), print: () => window.print(), csv, refresh: async () => { data = await api('api/admin/orders'); draw(); toast('Orders are up to date'); },
     st: (b) => { if (b.dataset.v === 'X' && !window.confirm('Cancel this order? The customer is not told automatically, and the money has to be refunded in Stripe.')) return null; return change({ status: b.dataset.v }, `Order is now ${STATUS[b.dataset.v].toLowerCase()}`); },
     refund: () => change({ refunded: true }, 'Marked as refunded'),
@@ -173,14 +189,14 @@
     rename: (b) => { const d = setup.dishes.find((x) => x.dish_id === b.dataset.id); dlg.innerHTML = `<div class="dh"><h2>Rename dish</h2><button class="btn line" data-a="close">Close</button></div><form class="db" id="nameForm" data-id="${esc(d.dish_id)}"><label>Name (English)<input name="dish_name" maxlength="100" value="${esc(d.dish_name)}" required></label><label style="margin-top:14px">Name (French)<input name="dish_name_fr" maxlength="100" value="${esc(d.dish_name_fr)}" required></label><p class="err" id="nameErr" role="alert"></p><div class="acts2"><button class="btn">Save names</button></div></form>`; dlg.showModal(); },
   };
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; if (data && 'orders kitchen'.includes(tab)) api('api/admin/orders').then((d) => { data = d; draw(); }).catch((e) => toast(e.message)); return draw(); }
+    const t = ev.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; if (tab === 'visitors') visit = null; if (data && 'orders kitchen'.includes(tab)) api('api/admin/orders').then((d) => { data = d; draw(); }).catch((e) => toast(e.message)); return draw(); }
     const b = ev.target.closest('[data-a]');
     if (b) { b.disabled = true; try { await acts[b.dataset.a](b); } catch (e) { toast(e.message); } finally { b.disabled = false; } return null; }
     const o = ev.target.closest('tr[data-no]'); if (o) openOrder(o.dataset.no); return null;
   });
   document.addEventListener('keydown', (ev) => { const o = ev.target.closest && ev.target.closest('tr[data-no]'); if (o && ev.key === 'Enter') openOrder(o.dataset.no); });
   document.addEventListener('input', (ev) => { if (ev.target.id === 'f-q') { flt.q = ev.target.value; drawList(filtered()); } });
-  document.addEventListener('change', (ev) => { const { id, value } = ev.target; if (id === 'f-show') { flt.show = value; drawList(filtered()); } if (id === 'f-date') { flt.date = value; drawList(filtered()); } if (id === 'k-date') { kitDate = value; drawKitchen(); } });
+  document.addEventListener('change', (ev) => { const { id, value } = ev.target; if (id === 'f-show') { flt.show = value; drawList(filtered()); } if (id === 'f-date') { flt.date = value; drawList(filtered()); } if (id === 'visitDays') { visitDays = Number(value); loadVisitors().catch((e) => toast(e.message)); } if (id === 'k-date') { kitDate = value; drawKitchen(); } });
   document.addEventListener('submit', async (ev) => {
     ev.preventDefault(); const f = ev.target; const v = Object.fromEntries(new FormData(f)); const btn = f.querySelector('.acts2 .btn, .btn:last-of-type'); btn.disabled = true;
     const box = { loginForm: 'loginErr', packForm: 'packErr', setForm: 'setErr', nameForm: 'nameErr', topForm: 'topErr' }[f.id]; if (box) $(box).textContent = '';

@@ -124,6 +124,7 @@
     if (n) m[d] = n; else delete m[d];
     syncBuild(); save();
   }
+  const step = (event, detail) => { if (window.visitStats) window.visitStats(event, detail); }; // visitor counts, see stats/stats.js
   function add() {
     const m = missing();
     if (m.length) {
@@ -136,7 +137,7 @@
     const name = nm(pkg(st.pkg), 'name');
     st.editing = -1; st.pkg = null; st.picks = {};
     drawPackages(); drawBuild(); drawBill(); save();
-    say(t.added(name)); ($('topups').hidden ? $('order') : $('topups')).scrollIntoView();
+    say(t.added(name)); step('add'); ($('topups').hidden ? $('order') : $('topups')).scrollIntoView();
   }
 
   // ---- top-ups ----
@@ -255,7 +256,7 @@
     try {
       save();
       const r = await api('api/order', { ...Object.fromEntries(FIELDS.map((k) => [k, $(k).value])), lang, whatsapp_ok: $('whatsapp_ok').checked, lines: st.lines, addons: st.addons, expected_total: price().total });
-      window.location.href = r.url;
+      step('pay'); window.location.href = r.url;
     } catch (e) {
       if (e.reload) await load().catch(() => {});
       drawDates(); drawBill(e.message);
@@ -338,7 +339,7 @@
   };
   document.addEventListener('click', (ev) => {
     const a = ev.target.closest('[data-act]'); if (a) return actions[a.dataset.act](a);
-    const p = ev.target.closest('[data-pkg]'); if (p) return choose(p.dataset.pkg, st.picks, true);
+    const p = ev.target.closest('[data-pkg]'); if (p) { step('choose', `${p.dataset.pkg}-${st.diet}`); return choose(p.dataset.pkg, st.picks, true); }
     const d = ev.target.closest('[data-diet]'); if (d && info && d.dataset.diet !== st.diet) { st.diet = d.dataset.diet; if (st.pkg) choose(st.pkg, st.picks); else drawPackages(); save(); }
   });
   document.addEventListener('keydown', (ev) => { // arrow keys inside the radio groups

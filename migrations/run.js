@@ -883,6 +883,8 @@ const MIGRATIONS = [
 
   // 018: Holiday Packages page (/holiday) - own tables, nothing existing is changed
   await require("./018_holiday")(conn, orgs);
+  // 019: visitor counts of the websites - own tables
+  await require("./019_web_stats")(conn);
   await conn.end();
 })().catch((e) => {
   console.error("Migration failed:", e.message);
