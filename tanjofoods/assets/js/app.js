@@ -71,7 +71,6 @@
 
   /* ---------- state ---------- */
   let cart = store.get("tanjo_cart", {});          // { sku: qty }
-  let viaTopup = store.get("tanjo_topup", []);     // SKUs added from the "Top up your order" strip (for reporting)
   let fulfil = store.get("tanjo_fulfil", "delivery");
   let activeCat = "ALL", query = "", sortBy = "featured";
 
@@ -86,24 +85,9 @@
     const p = bySku(sku); if (!p || p.status !== "active") return;
     const max = p.maxQty || 20;
     qty = Math.max(0, Math.min(max, qty));
-    if (qty === 0) { delete cart[sku]; if (viaTopup.includes(sku)) { viaTopup = viaTopup.filter(x => x !== sku); store.set("tanjo_topup", viaTopup); } }
-    else cart[sku] = qty;
+    if (qty === 0) delete cart[sku]; else cart[sku] = qty;
     store.set("tanjo_cart", cart);
     renderCart(); updateCardControls(sku);
-    if ($("#coSummary")) renderSummary();
-  }
-  function clearCart() { cart = {}; viaTopup = []; store.set("tanjo_cart", cart); store.set("tanjo_topup", viaTopup); }
-
-  /* "Top up your order" – items staff switched on in admin (Top-ups), not already in the cart */
-  function topupHTML(where) {
-    if (!Object.keys(cart).length) return "";
-    const list = PRODUCTS.filter(p => p.topup && p.status === "active" && !cart[p.sku]).slice(0, 12);
-    if (!list.length) return "";
-    return `<div class="topup ${where}"><div class="tu-h"><b>${t("tu_title")}</b><small>${t("tu_sub")}</small></div>
-      <div class="tu-list">${list.map(p => `<div class="tu-c">
-        ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<div class="noimg">🥟</div>`}
-        <div class="tu-i"><div class="n">${esc(pn(p))}</div><div class="s">${esc(p.size)}</div><div class="pr">${money(p.price)}</div></div>
-        <button type="button" class="tu-add" data-inc="${esc(p.sku)}" data-tu="1" aria-label="${esc(t("tu_add", { name: pn(p) }))}">+</button></div>`).join("")}</div></div>`;
   }
   const qtyOf = sku => cart[sku] || 0;
 
@@ -138,7 +122,7 @@
         return `<div class="ci">${img}<div><div class="n">${esc(pn(p))}</div><div class="s">${esc(p.size)} · ${money(p.price)}</div>
           <div class="q"><button data-dec="${sku}" aria-label="−">−</button><span>${q}</span><button data-inc="${sku}" aria-label="+">+</button></div></div>
           <div class="lt">${money(p.price * q)}</div></div>`;
-      }).join("") + topupHTML("in-cart");
+      }).join("");
       const freeLeft = (S.freeDeliveryOver || 0) - T.sub;
       const pct = Math.min(100, (T.sub / (S.freeDeliveryOver || 1)) * 100);
       foot.innerHTML = `
@@ -278,7 +262,7 @@
   function renderSummary() {
     const T = totals();
     const lines = Object.keys(cart).filter(bySku).map(sku => { const p = bySku(sku); return `<div class="li"><span>${cart[sku]} × ${esc(pn(p))}</span><span>${money(p.price * cart[sku])}</span></div>`; }).join("");
-    $("#coSummary").innerHTML = `<h4>${t("co_summary")}</h4>${lines}${topupHTML("in-co")}
+    $("#coSummary").innerHTML = `<h4>${t("co_summary")}</h4>${lines}
       <div class="row" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><span>${t("subtotal")}</span><span>${money(T.sub)}</span></div>
       <div class="row"><span>${fulfil === "delivery" ? t("delivery") : t("pickup")}</span><span>${T.delivery ? money(T.delivery) : t("free")}</span></div>
       ${T.taxes.map(x => `<div class="row"><span>${esc(taxName(x))}</span><span>${money(x.amount)}</span></div>`).join("")}
@@ -306,7 +290,7 @@
       fulfilment_type: fd.fulfilment, scheduled_date: fd.date, time_slot: fd.slot,
       address: fd.fulfilment === "delivery" ? { line1: fd.address1, line2: fd.address2, postal_code: fd.postal.toUpperCase(), city: "Montreal", province: "QC" } : null,
       payment_method: fd.payment, notes: fd.notes,
-      items: Object.entries(cart).map(([sku, qty]) => (viaTopup.includes(sku) ? { sku, qty, via: "TOPUP" } : { sku, qty })),
+      items: Object.entries(cart).map(([sku, qty]) => ({ sku, qty })),
       client_totals: { subtotal: T.sub, delivery_fee: T.delivery, tax: T.tax, total: T.total }
     };
     let orderNo = "TF-" + new Date().toISOString().slice(2, 10).replace(/-/g, "") + "-" + String(Math.floor(Math.random() * 9000) + 1000);
@@ -319,7 +303,7 @@
         if (!r.ok) throw new Error(j.error || t("order_fail"));
         orderNo = j.order_no; total = j.grand_total;
         if (j.payment_url) {
-          clearCart();
+          cart = {}; store.set("tanjo_cart", cart);
           // if the customer presses the browser Back button on the payment page, land on this order (with "Pay now"), not on the old checkout form
           try { history.replaceState(null, "", `#/order/${encodeURIComponent(j.order_no)}?t=${encodeURIComponent(j.token)}`); } catch (_) {}
           window.location.href = j.payment_url; return;
@@ -330,7 +314,7 @@
         return;
       }
     }
-    clearCart(); renderCart(); renderCatalogue();
+    cart = {}; store.set("tanjo_cart", cart); renderCart(); renderCatalogue();
     const where = fd.fulfilment === "delivery" ? t("co_pod_door") : t("co_pod_pickup");
     $("#sheet").innerHTML = `<button class="close" data-close>×</button><div class="done">
       <div class="tick">✓</div><h3>${t("thanks", { name: esc(fd.name.split(" ")[0]) })}</h3>
@@ -414,8 +398,7 @@
     const el = e.target.closest("[data-inc],[data-dec],[data-open],[data-close],[data-cat],[data-notify],[data-f],[data-lang],#checkoutBtn,#hdrCart,#mobCart,#cartClose,#menuBtn");
     if (!el) { if (e.target.id === "modal") closeModal(); return; }
     if (el.dataset.lang) setLang(el.dataset.lang);
-    else if (el.dataset.inc) { const before = qtyOf(el.dataset.inc);
-      if (el.dataset.tu && !before && !viaTopup.includes(el.dataset.inc)) { viaTopup.push(el.dataset.inc); store.set("tanjo_topup", viaTopup); } setQty(el.dataset.inc, before + 1); if (!before) toast(t("added", { name: pn(bySku(el.dataset.inc)) })); }
+    else if (el.dataset.inc) { const before = qtyOf(el.dataset.inc); setQty(el.dataset.inc, before + 1); if (!before) toast(t("added", { name: pn(bySku(el.dataset.inc)) })); }
     else if (el.dataset.dec) setQty(el.dataset.dec, qtyOf(el.dataset.dec) - 1);
     else if (el.dataset.open) openProduct(el.dataset.open);
     else if (el.hasAttribute("data-close")) closeModal();
@@ -520,7 +503,6 @@
     }
     // drop cart lines for products that no longer exist / are not orderable
     for (const sku of Object.keys(cart)) { const p = bySku(sku); if (!p || p.status !== "active") delete cart[sku]; }
-    viaTopup = viaTopup.filter(sku => cart[sku]);
     route();
   }
   init();

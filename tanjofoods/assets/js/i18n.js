@@ -54,7 +54,7 @@ window.TANJO_I18N = {
   ui: {
     en: {
       all: "All", popular: "Popular", coming_soon: "Coming soon", sold_out: "Sold out", notify_me: "Notify me", photo_soon: "Photo coming soon",
-      added: "{name} added to cart", tu_title: "Top up your order", tu_sub: "Add one of these favourites – tap +", tu_add: "Add {name}", no_match: "No products match “{q}”.",
+      added: "{name} added to cart", no_match: "No products match “{q}”.",
       cart_empty_t: "Your cart is empty", cart_empty_s: "Add a few favourites to get started.",
       delivery: "Delivery", pickup: "Pickup", free: "Free", from: "from",
       free_more: "Add <b>{amt}</b> more for free delivery", subtotal: "Subtotal", total: "Total", total_paid: "Total paid",
@@ -81,7 +81,7 @@ window.TANJO_I18N = {
     },
     fr: {
       all: "Tout", popular: "Populaire", coming_soon: "Bientôt disponible", sold_out: "Épuisé", notify_me: "M’aviser", photo_soon: "Photo à venir",
-      added: "{name} ajouté au panier", tu_title: "Complétez votre commande", tu_sub: "Ajoutez un de ces favoris – touchez +", tu_add: "Ajouter {name}", no_match: "Aucun produit ne correspond à « {q} ».",
+      added: "{name} ajouté au panier", no_match: "Aucun produit ne correspond à « {q} ».",
       cart_empty_t: "Votre panier est vide", cart_empty_s: "Ajoutez quelques favoris pour commencer.",
       delivery: "Livraison", pickup: "Cueillette", free: "Gratuite", from: "à partir de",
       free_more: "Ajoutez <b>{amt}</b> pour la livraison gratuite", subtotal: "Sous-total", total: "Total", total_paid: "Total payé",

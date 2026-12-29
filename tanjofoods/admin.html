@@ -73,10 +73,6 @@
   .rep{display:grid;grid-template-columns:250px 1fr;gap:18px}
   .modalx{position:fixed;inset:0;background:rgba(20,15,12,.5);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
   .modalx .in{background:#fff;border-radius:18px;padding:26px;width:min(1000px,100%);box-shadow:var(--shadow-lg)}
-  .tu-off td{opacity:.62}.tu-off td:first-child{opacity:1}
-  .tu-note{font-size:12px;font-weight:600}.tu-note.live{color:var(--green)}.tu-note.wait{color:#7a4b06}.tu-note.off{color:var(--muted)}
-  tr.tu-dirty td{background:#fffbea}
-  .t td input[type=date]{padding:5px 7px;border:1.5px solid var(--line);border-radius:8px;font:inherit;font-size:13px;width:140px}
   .toast2{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 20px;border-radius:999px;font-weight:600;font-size:14px;z-index:99;display:none}
   @media print{.top,.tools,.rep-list,.noprint{display:none!important}.rep{grid-template-columns:1fr}.scroll{max-height:none;overflow:visible}body{background:#fff}}
   @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grid,.rep{grid-template-columns:1fr}.f{grid-template-columns:1fr 1fr}}
@@ -85,7 +81,7 @@
 <body>
 <div class="top"><div class="wrap"><a href="./" class="logo-mark" style="text-decoration:none" title="Open the shop">Tanjo<i class="leaf"></i></a><span style="opacity:.7">Admin</span>
   <div class="tabs" id="tabs" hidden>
-    <button data-tab="orders">Orders</button><button data-tab="products">Products</button><button data-tab="topups">Top-ups</button><button data-tab="reports">Reports</button>
+    <button data-tab="orders">Orders</button><button data-tab="products">Products</button><button data-tab="reports">Reports</button>
     <button data-tab="enquiries">Enquiries</button><button data-tab="users">Users</button></div>
   <div class="me" id="me"></div></div></div>
 <div class="wrap main" id="app"></div>
@@ -149,7 +145,7 @@ async function start() {
   $("#pwBtn").onclick = changePassword;
   go(tab);
 }
-function go(t) { tab = t; $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t)); ({ orders, products, topups, reports, enquiries, users })[t]().catch(e => e.message !== "401" && toast(e.message)); }
+function go(t) { tab = t; $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t)); ({ orders, products, reports, enquiries, users })[t]().catch(e => e.message !== "401" && toast(e.message)); }
 $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.tab); };
 
 function modal(html) {
@@ -235,7 +231,7 @@ async function products() {
       <button class="b" id="tpl">⬇ Template</button><button class="b" id="scan">📁 Scan photo folder</button><button class="b" id="qrall">▦ All QR codes (ZIP)</button></div>
     <table class="t"><thead><tr><th></th><th>SKU</th><th>Product</th><th>Category</th><th>Pack</th><th class="n">Price</th><th>Status</th><th class="n">Stock</th><th class="n">Photos</th><th>Updated</th></tr></thead><tbody>
     ${list.map(p => `<tr class="click" data-id="${p.product_id}"><td>${p.image?`<img class="thumb" src="${esc(p.image.replace(/^\//,""))}" alt="">`:`<div class="thumb"></div>`}</td>
-      <td><b>${esc(p.sku)}</b></td><td>${esc(p.name_en)}<br><small class="hint">${esc(p.name_fr||"")}</small>${p.is_featured?` <span class="pill s-NEW">Popular</span>`:""}${p.is_topup?` <span class="pill s-COMING_SOON" title="${esc(topupNote(p))}">Top-up</span>`:""}</td>
+      <td><b>${esc(p.sku)}</b></td><td>${esc(p.name_en)}<br><small class="hint">${esc(p.name_fr||"")}</small>${p.is_featured?` <span class="pill s-NEW">Popular</span>`:""}</td>
       <td>${esc(p.category_name)}</td><td>${esc(p.pack_size_label||"")}</td>
       <td class="n">${p.price > 0 ? `<b>${money(p.price)}</b>` : `<span class="pill s-PENDING">No price</span>`}${p.compare_at_price?`<br><small class="hint"><s>${money(p.compare_at_price)}</s></small>`:""}${p.scheduled_price?`<br><small style="color:#7a4b06">⏱ ${esc(p.scheduled_price)}</small>`:""}</td>
       <td>${pill(p.status)}</td><td class="n">${p.track_inventory ? p.qty_on_hand : "<span class='hint'>not tracked</span>"}</td><td class="n">${p.image_count}</td><td><small class="hint">${esc(p.updated_at)}</small></td></tr>`).join("") ||
@@ -256,83 +252,6 @@ async function products() {
     products();
   });
   $$("tr[data-id]").forEach(tr => tr.onclick = guard(() => productEditor(Number(tr.dataset.id))));
-}
-
-/* ---------- Top-ups: which products are offered in "Top up your order" (cart + checkout) */
-function topupNote(p) {
-  const d = today();
-  if (!p.is_topup) return "Switched off";
-  if (p.status !== "ACTIVE") return "Not shown – product is " + String(p.status).replace(/_/g, " ").toLowerCase();
-  if (!(Number(p.price) > 0)) return "Not shown – no price";
-  if (p.category_active === 0) return "Not shown – category is hidden on the shop";
-  if (p.sold_out) return "Not shown – out of stock";
-  if (p.topup_from && p.topup_from > d) return "Starts " + p.topup_from;
-  if (p.topup_to && p.topup_to < d) return "Ended " + p.topup_to;
-  return p.topup_to ? "Showing until " + p.topup_to : "Showing now";
-}
-const noteHtml = (live, on, txt) => `<span class="tu-note ${live ? "live" : on ? "wait" : "off"}">${live ? "✓ " : ""}${esc(txt)}</span>`;
-let tuFilter = "", tuQ = "";
-async function topups() {
-  const r = await api("/topups");
-  if (!r.ready) { app().innerHTML = `<h2 class="pg">Top-ups</h2><div class="msg err">Top-ups need a one-time database update (2026-12-29_topups.sql). Please ask Vibhava to run it.</div>`; return; }
-  const rows = r.products, orig = new Map(rows.map(p => [p.product_id, JSON.stringify([!!p.is_topup, p.topup_from || "", p.topup_to || ""])]));
-  const live = rows.filter(p => p.live).length, on = rows.filter(p => p.is_topup).length;
-  const show = rows.filter(p => (!tuFilter || (tuFilter === "on" ? p.is_topup : tuFilter === "live" ? p.live : !p.is_topup)) &&
-    (!tuQ || (p.sku + " " + p.name_en + " " + (p.name_fr || "")).toLowerCase().includes(tuQ.toLowerCase())));
-  app().innerHTML = `<h2 class="pg">Top-ups</h2>
-    <p class="hint" style="margin:-6px 0 14px;max-width:880px">Tick the items to offer in <b>“Top up your order”</b> in the cart and at checkout. Add dates to rotate them automatically
-      (e.g. this week's specials) – no dates means until you untick it. Customers pay the normal shop price; items already in their cart are not offered again.
-      Changes are saved with your name in the Activity log.</p>
-    <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,220px))">
-      <div class="kpi"><small>Showing today</small><b>${live}</b></div><div class="kpi"><small>Switched on</small><b>${on}</b></div><div class="kpi"><small>Products</small><b>${rows.length}</b></div></div>
-    <div class="tools">
-      <input id="tq" placeholder="Search SKU or name" value="${esc(tuQ)}" style="min-width:200px">
-      <select id="tf"><option value="">All products</option><option value="on" ${tuFilter==="on"?"selected":""}>Switched on</option><option value="live" ${tuFilter==="live"?"selected":""}>Showing today</option><option value="off" ${tuFilter==="off"?"selected":""}>Switched off</option></select>
-      <span style="flex:1"></span><span class="hint" id="tdirty"></span>
-      <button class="b" id="tuall" type="button">Set dates for ticked…</button><button class="b" id="tunone" type="button">Untick all</button>
-      <button class="b pri" id="tusave" type="button" disabled>Save changes</button></div>
-    <div class="scroll"><table class="t"><thead><tr><th>Top-up</th><th></th><th>SKU</th><th>Product</th><th>Pack</th><th class="n">Price</th><th>Status</th><th>Show from</th><th>Show until</th><th>On the shop today</th></tr></thead><tbody>
-    ${show.map(p => `<tr data-pid="${p.product_id}" class="${p.is_topup ? "" : "tu-off"}">
-      <td style="text-align:center"><input type="checkbox" data-k="is_topup" ${p.is_topup ? "checked" : ""} style="width:18px;height:18px" aria-label="Top-up ${esc(p.sku)}"></td>
-      <td>${p.image ? `<img class="thumb" src="${esc(p.image.replace(/^\//, ""))}" alt="">` : `<div class="thumb"></div>`}</td>
-      <td style="white-space:nowrap"><b>${esc(p.sku)}</b></td><td>${esc(p.name_en)}<br><small class="hint">${esc(p.category_name)}</small></td><td>${esc(p.pack_size_label || "")}</td>
-      <td class="n">${p.price > 0 ? money(p.price) : `<span class="pill s-PENDING">No price</span>`}</td><td>${pill(p.status)}</td>
-      <td><input type="date" data-k="topup_from" value="${esc(p.topup_from || "")}"></td><td><input type="date" data-k="topup_to" value="${esc(p.topup_to || "")}"></td>
-      <td data-note>${noteHtml(p.live, p.is_topup, p.live_note)}</td></tr>`).join("") ||
-      `<tr><td colspan="10" style="text-align:center;padding:30px" class="hint">No products match.</td></tr>`}</tbody></table></div>
-    <p class="hint" style="margin-top:12px">Shown only while the product is Active, has a price and is in stock. Dates use the shop's local date. Tip: switch on a new set with a <b>Show from</b> date in advance – it starts by itself.</p>`;
-  const byId = new Map(rows.map(p => [p.product_id, p]));
-  const rowVal = tr => [tr.querySelector("[data-k=is_topup]").checked, tr.querySelector("[data-k=topup_from]").value, tr.querySelector("[data-k=topup_to]").value];
-  const dirty = () => $$("tr[data-pid]").filter(tr => JSON.stringify(rowVal(tr)) !== orig.get(Number(tr.dataset.pid)));
-  const refresh = () => { const d = dirty(); $$("tr[data-pid]").forEach(tr => { tr.classList.toggle("tu-dirty", d.includes(tr)); tr.classList.toggle("tu-off", !rowVal(tr)[0]); });
-    d.forEach(tr => { const [on, from, to] = rowVal(tr), n = topupNote({ ...byId.get(Number(tr.dataset.pid)), is_topup: on, topup_from: from, topup_to: to });
-      tr.querySelector("[data-note]").innerHTML = noteHtml(/^Showing/.test(n), on, n + " (after saving)"); });
-    $("#tusave").disabled = !d.length; $("#tdirty").textContent = d.length ? `${d.length} unsaved change(s)` : ""; };
-  $$("tr[data-pid] input").forEach(i => i.oninput = i.onchange = () => {
-    const tr = i.closest("tr"); if (i.type === "date" && i.value) tr.querySelector("[data-k=is_topup]").checked = true;   // a date means "on"
-    refresh(); });
-  const leave = () => !dirty().length || confirm("You have unsaved top-up changes. Leave without saving?");
-  $("#tq").onchange = e => { if (!leave()) return; tuQ = e.target.value; topups(); };
-  $("#tf").onchange = e => { if (!leave()) return; tuFilter = e.target.value; topups(); };
-  $("#tunone").onclick = () => { $$("tr[data-pid] [data-k=is_topup]").forEach(c => c.checked = false); refresh(); };
-  $("#tuall").onclick = () => {
-    const ticked = $$("tr[data-pid]").filter(tr => rowVal(tr)[0]);
-    if (!ticked.length) return toast("Tick some items first");
-    const m = modal(`<h3 style="margin:0 0 6px">Set dates for ${ticked.length} ticked item(s)</h3><p class="hint" style="margin:0 0 12px">Leave a date blank for no limit.</p>
-      <form class="f" style="grid-template-columns:1fr 1fr;max-width:420px" id="tud"><label>Show from<input type="date" name="from"></label><label>Show until<input type="date" name="to"></label>
-      <div class="actions c2" style="grid-column:1/-1"><button class="b pri">Apply</button><button type="button" class="b" data-x>Cancel</button></div></form>`);
-    m.querySelector("#tud").onsubmit = e => { e.preventDefault(); const f = e.target;
-      if (f.from.value && f.to.value && f.to.value < f.from.value) return toast("'Show until' must be on or after 'Show from'");
-      ticked.forEach(tr => { tr.querySelector("[data-k=topup_from]").value = f.from.value; tr.querySelector("[data-k=topup_to]").value = f.to.value; });
-      m.remove(); refresh(); toast("Dates set – press Save changes"); };
-  };
-  $("#tusave").onclick = guard(async () => {
-    const items = dirty().map(tr => { const [on, from, to] = rowVal(tr); return { product_id: Number(tr.dataset.pid), is_topup: on, topup_from: from, topup_to: to }; });
-    const bad = items.find(x => x.topup_from && x.topup_to && x.topup_to < x.topup_from);
-    if (bad) return toast("A 'Show until' date is before its 'Show from' date");
-    const res = await api("/topups", { method: "PUT", body: { items } });
-    toast(`Saved – ${res.changed} item(s) updated`); orig.clear(); topups();
-  });
 }
 
 const PF = [   // [key, label, type, options, css]
@@ -387,12 +306,6 @@ async function productEditor(id) {
         <label class="chk"><input type="checkbox" name="track_inventory" ${p.track_inventory ? "checked" : ""}> Track stock</label>
         <label>Units in stock<input name="qty_on_hand" type="number" step="1" value="${esc(p.qty_on_hand ?? 0)}"></label></div>
         <p class="hint" style="margin:8px 0 0">When tracked, orders reduce stock and the shop shows “Sold out” at 0.</p></div>
-      ${"is_topup" in p ? `<div class="box"><h4>Top-up item</h4><div class="f" style="grid-template-columns:1fr 1fr">
-        <label class="chk c2" style="padding-top:0;grid-column:1/-1"><input type="checkbox" name="is_topup" ${p.is_topup ? "checked" : ""}> Eligible for Top-up</label>
-        <label>Show from<input name="topup_from" type="date" value="${esc(p.topup_from || "")}"></label>
-        <label>Show until<input name="topup_to" type="date" value="${esc(p.topup_to || "")}"></label></div>
-        <p class="hint" style="margin:8px 0 0">${isNew ? "" : `<b>${esc(topupNote(p))}.</b> `}Offered in “Top up your order” in the cart and at checkout, at the normal price, while switched on, Active, priced and in stock.
-          Dates are optional – none means until switched off. Rotate all top-ups at once in the <b>Top-ups</b> tab.</p></div>` : ""}
       <div class="actions noprint" style="margin-bottom:16px"><button class="b pri" type="submit">${isNew ? "Create product" : "Save changes"}</button><button class="b" type="button" id="cancel">Cancel</button></div>
     </div></div></form>
     ${isNew ? `<p class="hint">Save the product first, then add photos.</p>` : `
@@ -486,7 +399,7 @@ function importDialog() {
 const REPS = [
   { id: "orders", name: "Orders", desc: "Order list for a date range and status", f: ["range","basis","status","payment","fulfilment"] },
   { id: "sales", name: "Sales & tax", desc: "Revenue, GST/QST by day, week or month", f: ["range","group"] },
-  { id: "products", name: "Product sales", desc: "Best sellers, units, revenue, top-up units", f: ["range"] },
+  { id: "products", name: "Product sales", desc: "Best sellers, units, revenue", f: ["range"] },
   { id: "customers", name: "Customers", desc: "Top & regular customers (loyalty)", f: ["period","range","min_orders"] },
   { id: "prices", name: "Price history", desc: "All prices with cut-off dates", f: ["range","sku"] },
   { id: "activity", name: "Activity log", desc: "Who signed in, changed status, edited products", f: ["range","user"] },

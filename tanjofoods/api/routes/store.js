@@ -8,7 +8,6 @@ const conf = require("../config");
 const { applyDuePrices } = require("../lib/prices");
 const images = require("../lib/images");
 const stripePay = require("../lib/stripe-pay");
-const topups = require("../lib/topups");
 
 const router = express.Router();
 const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -55,7 +54,6 @@ router.get("/products", wrap(async (req, res) => {
        FROM categories c WHERE c.is_active = 1 AND EXISTS (SELECT 1 FROM v_storefront_products v WHERE v.category_code = c.code)
       ORDER BY c.sort_order`);
   const [rows] = await pool.query("SELECT * FROM v_storefront_products ORDER BY category_code, sort_order, name_en");
-  const topupSkus = await topups.skusForToday();
   res.json({
     categories: cats,
     products: rows.map(p => ({
@@ -64,7 +62,6 @@ router.get("/products", wrap(async (req, res) => {
       image: p.image_file || "", tags: (p.dietary_tags || "").split(",").map(t => t.trim()).filter(Boolean),
       prep: PREP[p.prep_type] || "", taxable: !!p.is_taxable, featured: !!p.is_featured, maxQty: p.max_order_qty,
       status: p.status === "COMING_SOON" ? "coming_soon" : (p.status === "OUT_OF_STOCK" || p.is_sold_out) ? "sold_out" : "active",
-      topup: topupSkus.has(p.sku) && p.status === "ACTIVE" && !p.is_sold_out,   // offered in the "Top up your order" strip
     })),
   });
 }));
@@ -103,14 +100,12 @@ router.post("/orders", wrap(async (req, res) => {
   const slot = String(b.time_slot || "").slice(0, 30);
 
   // merge duplicate SKUs
-  const qtyBySku = {}, viaTopup = new Set();
+  const qtyBySku = {};
   for (const it of b.items) {
     const q = parseInt(it.qty, 10);
     if (!it.sku || !(q > 0)) throw new BadRequest("Invalid item in cart.");
     qtyBySku[it.sku] = (qtyBySku[it.sku] || 0) + q;
-    if (String(it.via || "").toUpperCase() === "TOPUP") viaTopup.add(it.sku);
   }
-  const trackVia = await topups.ready();
 
   const result = await tx(async conn => {
     const skus = Object.keys(qtyBySku);
@@ -180,11 +175,9 @@ router.post("/orders", wrap(async (req, res) => {
     const orderId = ins.insertId;
 
     for (const { p, qty, line } of lines) {
-      const vals = [orderId, p.product_id, p.sku, p.name_en, p.pack_size_label, p.price, qty, p.is_taxable, line];
-      if (trackVia) vals.push(viaTopup.has(p.sku) ? "TOPUP" : null);
       await conn.query(
-        `INSERT INTO order_items (order_id, product_id, sku, product_name, pack_size_label, unit_price, qty, is_taxable, line_total${trackVia ? ", added_via" : ""})
-         VALUES (${vals.map(() => "?").join(",")})`, vals);
+        `INSERT INTO order_items (order_id, product_id, sku, product_name, pack_size_label, unit_price, qty, is_taxable, line_total)
+         VALUES (?,?,?,?,?,?,?,?,?)`, [orderId, p.product_id, p.sku, p.name_en, p.pack_size_label, p.price, qty, p.is_taxable, line]);
       if (p.track_inventory) {
         await conn.query("UPDATE inventory SET qty_on_hand = qty_on_hand - ? WHERE product_id = ?", [qty, p.product_id]);
         await conn.query("INSERT INTO inventory_transactions (product_id, txn_type, qty, ref_order_id, note) VALUES (?, 'SALE', ?, ?, ?)",

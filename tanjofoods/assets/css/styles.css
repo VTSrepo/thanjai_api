@@ -321,27 +321,3 @@ footer .logo-mark{color:#fff}
   footer .wrap{grid-template-columns:1fr}
   .legal{flex-direction:column;gap:6px}
 }
-
-/* ---------- "Top up your order" strip (cart drawer + checkout summary) ---------- */
-.topup{margin:14px 0 8px;background:var(--saffron-soft);border:1px solid #f4dcae;border-radius:14px;padding:12px}
-.topup .tu-h b{display:block;font-size:14px;color:#5c3804}
-.topup .tu-h small{display:block;font-size:12px;color:#7a4b06;margin-top:1px}
-.topup .tu-list{display:flex;gap:10px;overflow-x:auto;padding:10px 2px 4px;scroll-snap-type:x proximity}
-.topup .tu-c{flex:0 0 132px;scroll-snap-align:start;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px;position:relative;display:flex;flex-direction:column;gap:6px}
-.topup .tu-c img,.topup .tu-c .noimg{width:100%;aspect-ratio:1/1;object-fit:contain;border-radius:8px;background:#faf6ef}
-.topup .tu-c .noimg{display:grid;place-items:center;font-size:28px}
-.topup .tu-i .n{font-weight:600;font-size:12.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px}
-.topup .tu-i .s{font-size:11px;color:var(--muted)}
-.topup .tu-i .pr{font-weight:700;font-size:13px;margin-top:2px}
-.topup .tu-add{position:absolute;right:8px;bottom:8px;width:32px;height:32px;border-radius:50%;border:0;background:var(--green);color:#fff;font-size:20px;line-height:1;cursor:pointer}
-.topup .tu-add:hover{background:var(--green-2)}
-.topup .tu-add:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
-/* checkout summary column is narrow: compact rows (name + price, pack size hidden) */
-.topup.in-co{padding:10px}
-.topup.in-co .tu-list{flex-direction:column;overflow:visible;padding-top:8px;gap:6px}
-.topup.in-co .tu-c{flex:none;flex-direction:row;align-items:center;gap:8px;padding:6px}
-.topup.in-co .tu-c img,.topup.in-co .tu-c .noimg{width:38px;height:38px;flex:none;font-size:18px}
-.topup.in-co .tu-i{flex:1;min-width:0;padding-right:32px}
-.topup.in-co .tu-i .n{min-height:0;font-size:12.5px}
-.topup.in-co .tu-i .s{display:none}
-.topup.in-co .tu-add{width:28px;height:28px;font-size:18px;right:6px;top:50%;bottom:auto;transform:translateY(-50%)}
