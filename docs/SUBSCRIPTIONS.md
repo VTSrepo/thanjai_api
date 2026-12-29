@@ -28,6 +28,11 @@ Old addresses `/v1/online/orders|menu|setup|customers` redirect to the matching 
 | Subscribers | List with plan, status, paid orders, total paid; detail with orders and payments |
 
 ## Plans and pricing
+- **Four plan types (Dec 2026):** **Veg Curry** (V), **Non-Veg Curry** (N), **Mix Curry** (C - the former "Combo": veg and
+  non-veg curries, priced per dish) and **Combo** (M - priced per dish, only dishes whose **Product Master Category is named
+  COMBO**). The three curry plans leave COMBO-category dishes out. Dish prices show to customers only on Mix Curry and Combo
+  plans. Veg Curry plans are offered veg top-ups only; the other plans all top-ups. Dish prices has a default discount for
+  Mix Curry and for Combo plans and marks COMBO dishes. No database change (plan_type 'M' fits the existing column).
 - **Veg** plans offer veg dishes, **Non-Veg** plans non-veg and egg dishes, **Combo** plans any dish - the customer mixes veg and non-veg.
 - **Veg / Non-Veg plans have a fixed weekly price** set by the restaurant (Shop setup → Plans → Weekly price, e.g. Veg 5 = $50).
   Like Combo plans they can carry a **plan discount %** (off the weekly price) and an optional **offer name** (e.g. "Diwali
