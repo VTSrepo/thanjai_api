@@ -50,6 +50,16 @@ Old addresses `/v1/online/orders|menu|setup|customers` redirect to the matching 
   `promo_code`) or in My account → Upcoming for a week not paid yet (`POST /shop/promo` {delivery_date, code}; empty code
   removes it). The code comes off the meals after the plan discount, before delivery and tax; it stays on the week when
   meals change and at cutoff. Saved on the order as `promo_code` / `promo_discount`.
+- **Top-ups** (migration `020_meal_topups`): extra dishes the customer adds to the week from the **"Top up your order"**
+  strip (cart / checkout / My account, English or French), at the dish's **normal online price** - no plan discount, no
+  discount code. A dish is offered when it is ticked **Eligible for Top-up** (Meals admin → **Top-ups**, or the switch in
+  Dish prices), switched Online, priced, **on that week's menu**, and today is within its optional Show from / Show until
+  dates (no dates = until switched off). Dishes already in the order are not offered. Saved as order lines with
+  `added_via = 'TOPUP'` (price kept from when added) and `sub_order.topup_amount`; total = meals - code + top-ups +
+  delivery + tax. Top-ups can change until the week is paid; switching a dish off does not remove it from orders already
+  made. Every change on the Top-ups screen is logged (`sub_topup_log`, with the staff name). Orders shows **Via top-up
+  (units)** and **Top-up revenue** and the Sales by dish table; the kitchen list marks top-up lines. Until migration 020
+  has run, the app works as before with top-ups off. Staff guide: *Weekly Meals - Rotating Top-ups - Staff Guide.pdf*.
 - Delivery, GST and QST are added. Unpaid weeks are re-priced at cutoff with the current prices. A paid Combo week can only be
   changed to an equal or lower total (Veg / Non-Veg weeks can always be changed - same price).
 
@@ -87,7 +97,7 @@ Restaurant copies go to Shop setup → Settings **Support e-mail** (also shown t
 the reservations notification e-mail.
 
 ## Database
-Migration `009_subscriptions` (in `migrations/run.js`): `sub_settings`, `sub_plan`, `sub_zone`, `sub_menu_week`, `sub_menu_item`, `sub_customer`, `sub_subscription`, `sub_order`, `sub_order_item`, `sub_payment`, plus `product_master.sub_description / sub_diet / sub_allergens / sub_image_url`. Migration `013_meal_pricing`: `sub_plan.plan_type / discount_pct / max_costly`, `product_master.sub_price / sub_kind / sub_costly`, `sub_order_item.unit_price`, `sub_plan_discount` (per-dish discount per plan). Migration `014_dish_discount`: `product_master.sub_discount_pct` (a dish's own discount). Migration `016_meal_promos`: `sub_promo` (discount codes), `sub_order.regular_amount / promo_code / promo_discount`, screen SUB_KITCHEN for the Kitchen and Operations roles.
+Migration `009_subscriptions` (in `migrations/run.js`): `sub_settings`, `sub_plan`, `sub_zone`, `sub_menu_week`, `sub_menu_item`, `sub_customer`, `sub_subscription`, `sub_order`, `sub_order_item`, `sub_payment`, plus `product_master.sub_description / sub_diet / sub_allergens / sub_image_url`. Migration `013_meal_pricing`: `sub_plan.plan_type / discount_pct / max_costly`, `product_master.sub_price / sub_kind / sub_costly`, `sub_order_item.unit_price`, `sub_plan_discount` (per-dish discount per plan). Migration `014_dish_discount`: `product_master.sub_discount_pct` (a dish's own discount). Migration `016_meal_promos`: `sub_promo` (discount codes), `sub_order.regular_amount / promo_code / promo_discount`, screen SUB_KITCHEN for the Kitchen and Operations roles. Migration `020_meal_topups` (`migrations/020_meal_topups.js`): `product_master.sub_topup / sub_topup_from / sub_topup_until / sub_size / sub_size_fr / sub_name_fr`, `sub_order.topup_amount`, `sub_order_item.added_via` (joins the primary key), `sub_topup_log`.
 
 ## Not yet included
 Forgot-password (staff can set a temporary password under Subscribers), one-time (non-subscription) orders, photo upload (photo is a link).

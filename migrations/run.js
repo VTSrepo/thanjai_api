@@ -885,6 +885,8 @@ const MIGRATIONS = [
   await require("./018_holiday")(conn, orgs);
   // 019: visitor counts of the websites - own tables
   await require("./019_web_stats")(conn);
+  // 020: Weekly Meals top-ups (switch + dates on dishes, top-up lines on orders, change log)
+  await require("./020_meal_topups")(conn);
   await conn.end();
 })().catch((e) => {
   console.error("Migration failed:", e.message);
