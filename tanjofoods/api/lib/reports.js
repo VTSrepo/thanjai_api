@@ -92,8 +92,11 @@ async function sales(q) {
 /* 3. Product & category sales */
 async function products(q) {
   const { from, to, label } = range(q);
+  const tu = (await require("./topups").ready())
+    ? "SUM(CASE WHEN oi.added_via = 'TOPUP' THEN oi.qty ELSE 0 END) AS topup_qty, SUM(CASE WHEN oi.added_via = 'TOPUP' THEN oi.line_total ELSE 0 END) AS topup_revenue,"
+    : "0 AS topup_qty, 0 AS topup_revenue,";
   const [rows] = await pool.query(
-    `SELECT oi.sku, MAX(oi.product_name) AS product, c.name_en AS category, SUM(oi.qty) AS qty, COUNT(DISTINCT o.order_id) AS orders,
+    `SELECT oi.sku, MAX(oi.product_name) AS product, c.name_en AS category, SUM(oi.qty) AS qty, ${tu} COUNT(DISTINCT o.order_id) AS orders,
             SUM(oi.line_total) AS revenue, ROUND(SUM(oi.line_total) / SUM(oi.qty), 2) AS avg_price,
             MIN(oi.unit_price) AS min_price, MAX(oi.unit_price) AS max_price, MAX(p.price) AS current_price
        FROM order_items oi JOIN orders o ON o.order_id = oi.order_id
@@ -106,11 +109,13 @@ async function products(q) {
     title: "Product sales", subtitle: `${label} · best sellers first`,
     columns: [
       { key: "sku", label: "SKU", type: "text" }, { key: "product", label: "Product", type: "text" }, { key: "category", label: "Category", type: "text" },
-      { key: "qty", label: "Units sold", type: "int" }, { key: "orders", label: "Orders", type: "int" }, { key: "revenue", label: "Revenue", type: "money" },
+      { key: "qty", label: "Units sold", type: "int" }, { key: "topup_qty", label: "Via top-up", type: "int" },
+      { key: "orders", label: "Orders", type: "int" }, { key: "revenue", label: "Revenue", type: "money" },
+      { key: "topup_revenue", label: "Top-up revenue", type: "money" },
       { key: "share", label: "% of sales", type: "pct" }, { key: "avg_price", label: "Avg price", type: "money" },
       { key: "min_price", label: "Lowest price", type: "money" }, { key: "max_price", label: "Highest price", type: "money" },
       { key: "current_price", label: "Current price", type: "money" }],
-    rows, totals: { sku: "Total", ...sum(rows, ["qty", "revenue"]), share: rows.length ? 100 : 0 },
+    rows, totals: { sku: "Total", ...sum(rows, ["qty", "topup_qty", "revenue", "topup_revenue"]), share: rows.length ? 100 : 0 },
   };
 }
 

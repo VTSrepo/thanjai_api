@@ -10,6 +10,7 @@ const images = require("../lib/images");
 const importer = require("../lib/product-import");
 const { REPORTS, toCsv } = require("../lib/reports");
 const qr = require("../lib/qr");
+const topups = require("../lib/topups");
 
 const router = express.Router();
 const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
@@ -183,7 +184,22 @@ const PFIELDS = {   // editable product fields -> type
   pack_size_label: "str", units_per_case: "int", upc_barcode: "str", cost_price: "num", wholesale_price: "num", is_taxable: "bool",
   min_order_qty: "int", max_order_qty: "int", status: ["DRAFT", "ACTIVE", "COMING_SOON", "OUT_OF_STOCK", "HIDDEN", "DISCONTINUED"],
   is_featured: "bool", sort_order: "int",
+  is_topup: "bool", topup_from: "date", topup_to: "date",   // top-up strip (needs migration 2026-12-29_topups)
 };
+const TOPUP_KEYS = ["is_topup", "topup_from", "topup_to"];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function checkTopupDates(from, to) {
+  if (from && to && to < from) throw bad("Top-up 'To' date must be on or after the 'From' date");
+}
+/** cleanFields + drop top-up fields while the database update has not been run */
+async function productFields(b) {
+  const f = cleanFields(b);
+  if (TOPUP_KEYS.some(k => k in f) && !(await topups.ready())) {
+    if (f.is_topup) throw bad("Top-ups need a one-time database update first (2026-12-29_topups.sql) – please ask Vibhava.", 409);
+    TOPUP_KEYS.forEach(k => delete f[k]);
+  }
+  return f;
+}
 const NOT_NULL_DEFAULTS = { sort_order: 0, min_order_qty: 1, max_order_qty: 20 };   // NOT NULL columns: blank -> default
 function cleanFields(b) {
   const out = {};
@@ -195,6 +211,7 @@ function cleanFields(b) {
     else if (t === "int") { const n = parseInt(v, 10); if (isNaN(n)) throw bad(`${k} must be a whole number`); out[k] = n; }
     else if (t === "num") { const n = Number(v); if (isNaN(n) || n < 0) throw bad(`${k} must be a number`); out[k] = Math.round(n * 100) / 100; }
     else if (t === "bool") out[k] = v === true || v === 1 || v === "1" || v === "Y" || v === "true" ? 1 : 0;
+    else if (t === "date") { v = String(v).trim().slice(0, 10); if (!DATE_RE.test(v) || isNaN(Date.parse(v))) throw bad(`${k} must be a date (YYYY-MM-DD)`); out[k] = v; }
     else out[k] = String(v).trim();
   }
   for (const k of ["name_en", "prep_type", "storage_type", "status"]) if (k in out && out[k] == null) throw bad(`${k} is required`);
@@ -210,9 +227,10 @@ router.get("/categories", wrap(async (req, res) => {
 
 router.get("/products", wrap(async (req, res) => {
   await applyDuePrices();
+  const tu = (await topups.ready()) ? "p.is_topup, p.topup_from, p.topup_to," : "0 AS is_topup, NULL AS topup_from, NULL AS topup_to,";
   const [rows] = await pool.query(
     `SELECT p.product_id, p.sku, p.name_en, p.name_fr, c.code AS category, c.name_en AS category_name, p.pack_size_label, p.price, p.compare_at_price,
-            p.status, p.is_featured, p.is_taxable, p.sort_order, p.updated_at,
+            p.status, p.is_featured, p.is_taxable, p.sort_order, p.updated_at, ${tu}
             i.track_inventory, i.qty_on_hand,
             (SELECT file_name FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY is_primary DESC, sort_order LIMIT 1) AS image,
             (SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = p.product_id) AS image_count,
@@ -271,7 +289,8 @@ router.get("/products/:id", wrap(async (req, res) => {
 
 router.post("/products", wrap(async (req, res) => {
   const b = req.body || {};
-  const f = cleanFields(b);
+  const f = await productFields(b);
+  checkTopupDates(f.topup_from, f.topup_to);
   if (blank(f.name_en)) throw bad("name_en is required");
   const [[cat]] = await pool.query("SELECT category_id, code FROM categories WHERE code = ?", [b.category]);
   if (!cat) throw bad("Choose a category");
@@ -309,10 +328,11 @@ router.post("/products", wrap(async (req, res) => {
 
 router.put("/products/:id", wrap(async (req, res) => {
   const id = Number(req.params.id), b = req.body || {};
-  const f = cleanFields(b);
+  const f = await productFields(b);
   const result = await tx(async conn => {
     const [[old]] = await conn.query("SELECT p.*, c.code AS category FROM products p JOIN categories c ON c.category_id = p.category_id WHERE p.product_id = ? FOR UPDATE", [id]);
     if (!old) throw bad("Product not found", 404);
+    checkTopupDates("topup_from" in f ? f.topup_from : old.topup_from, "topup_to" in f ? f.topup_to : old.topup_to);
     if (b.category && b.category !== old.category) {
       const [[cat]] = await conn.query("SELECT category_id FROM categories WHERE code = ?", [b.category]);
       if (!cat) throw bad("Unknown category"); f.category_id = cat.category_id;
@@ -402,6 +422,51 @@ router.post("/import", uploadXlsx.single("file"), wrap(async (req, res) => {
   res.json(await importer.validate(req.file.buffer, req.file.originalname, req.admin.admin_id));
 }));
 router.post("/import/:batch/apply", wrap(async (req, res) => res.json(await importer.apply(Number(req.params.batch), req.admin.admin_id))));
+
+/* ================================================================== TOP-UPS */
+async function topupList() {
+  const [rows] = await pool.query(
+    `SELECT p.product_id, p.sku, p.name_en, p.name_fr, c.code AS category, c.name_en AS category_name, c.is_active AS category_active, p.pack_size_label, p.price, p.status,
+            p.is_topup, p.topup_from, p.topup_to,
+            (SELECT file_name FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY is_primary DESC, sort_order LIMIT 1) AS image,
+            CASE WHEN i.track_inventory = 1 AND i.allow_backorder = 0 AND (i.qty_on_hand - i.qty_reserved) <= 0 THEN 1 ELSE 0 END AS sold_out
+       FROM products p JOIN categories c ON c.category_id = p.category_id LEFT JOIN inventory i ON i.product_id = p.product_id
+      WHERE p.status <> 'DISCONTINUED'
+      ORDER BY p.is_topup DESC, c.sort_order, p.sort_order, p.name_en`);
+  const day = topups.today();
+  return { today: day, products: rows.map(r => ({ ...r, ...reasonOf(r, day) })) };
+}
+const reasonOf = (r, day) => { const x = topups.reason(r, day); return { live: x.live, live_note: x.why }; };
+
+router.get("/topups", wrap(async (req, res) => {
+  if (!(await topups.ready())) return res.json({ ready: false, products: [] });
+  res.json({ ready: true, ...(await topupList()) });
+}));
+
+/* Bulk save from the Top-ups screen: items = [{ product_id, is_topup, topup_from, topup_to }] (only changed rows are written) */
+router.put("/topups", wrap(async (req, res) => {
+  if (!(await topups.ready())) throw bad("Top-ups need a one-time database update first (2026-12-29_topups.sql) – please ask Vibhava.", 409);
+  const items = Array.isArray(req.body && req.body.items) ? req.body.items : null;
+  if (!items || !items.length) throw bad("Nothing to save");
+  if (items.length > 500) throw bad("Too many rows");
+  let changed = 0;
+  await tx(async conn => {
+    for (const it of items) {
+      const id = parseInt(it.product_id, 10);
+      if (!(id > 0)) throw bad("Invalid product");
+      const f = cleanFields({ is_topup: it.is_topup ? 1 : 0, topup_from: it.topup_from || "", topup_to: it.topup_to || "" });
+      const [[old]] = await conn.query("SELECT sku, name_en, is_topup, topup_from, topup_to FROM products WHERE product_id = ? FOR UPDATE", [id]);
+      if (!old) throw bad(`Product ${id} not found`, 404);
+      checkTopupDates(f.topup_from, f.topup_to);
+      const before = { is_topup: old.is_topup, topup_from: old.topup_from, topup_to: old.topup_to };
+      if (before.is_topup === f.is_topup && before.topup_from === f.topup_from && before.topup_to === f.topup_to) continue;
+      await conn.query("UPDATE products SET is_topup = ?, topup_from = ?, topup_to = ? WHERE product_id = ?", [f.is_topup, f.topup_from, f.topup_to, id]);
+      await auth.audit(conn, req.admin.admin_id, "product", old.sku, "TOPUP_UPDATE", before, f);
+      changed++;
+    }
+  });
+  res.json({ ok: true, changed, ...(await topupList()) });
+}));
 
 /* ================================================================== REPORTS */
 router.get("/reports/:name", wrap(async (req, res) => {
