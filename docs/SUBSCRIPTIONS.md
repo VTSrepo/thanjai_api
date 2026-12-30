@@ -28,6 +28,16 @@ Old addresses `/v1/online/orders|menu|setup|customers` redirect to the matching 
 | Subscribers | List with plan, status, paid orders, total paid; detail with orders and payments |
 
 ## Plans and pricing
+- **Several plans per customer (migration `021_meal_multi_plan`):** a customer can hold any number of plans; each is its
+  own subscription with its own weekly order (meals, bill, charge, skip / pause / cancel). Orders are unique per
+  subscription and week. The **delivery fee is charged once a week** per customer: only one of their orders that week
+  (not skipped or cancelled) carries it; it moves to another open order if that plan's week is skipped or cancelled, and
+  is re-checked at cutoff. Customer calls take `subscription_id` once they have more than one plan. "+ Add another plan"
+  in My account opens the order page.
+- **Top-up items are not plan meals:** a dish ticked "Eligible for Top-up" is offered only in "Top up your order", never
+  in a plan's meal list or chef's choice.
+- **Weekly menu (admin):** past deliveries are hidden; dishes are ticked on/off in a list (like Shop setup), Save at the
+  top and the bottom, and leaving with unsaved changes asks first (also on the Top-ups screen).
 - **Four plan types (Dec 2026):** **Veg Curry** (V), **Non-Veg Curry** (N), **Mix Curry** (C - the former "Combo": veg and
   non-veg curries, priced per dish) and **Combo** (M - priced per dish, only dishes whose **Product Master Category is named
   COMBO**). The three curry plans leave COMBO-category dishes out. Dish prices show to customers only on Mix Curry and Combo

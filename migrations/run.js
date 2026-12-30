@@ -887,6 +887,8 @@ const MIGRATIONS = [
   await require("./019_web_stats")(conn);
   // 020: Weekly Meals top-ups (switch + dates on dishes, top-up lines on orders, change log)
   await require("./020_meal_topups")(conn);
+  // 021: Weekly Meals - several plans per customer (one order per plan and week)
+  await require("./021_meal_multi_plan")(conn);
   await conn.end();
 })().catch((e) => {
   console.error("Migration failed:", e.message);
